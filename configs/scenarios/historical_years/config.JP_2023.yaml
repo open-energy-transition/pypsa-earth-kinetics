@@ -468,3 +468,8 @@ solving:
   solver:
     name: gurobi
     options: gurobi-default
+
+# ------------------- Hydrogen export -------------------
+export:
+  endogenous: false
+  h2export: 0 # TWh/a
