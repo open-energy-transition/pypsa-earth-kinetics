@@ -59,14 +59,6 @@ load_options:
 
 # ------------------- Electricity grid -------------------
 
-  # ----------------- Electricity generation -------------------
-  extendable_carriers:
-    Generator: [] # Remove 'offwind-ac' and 'offwind-dc' for landlocked countries (e.g., Jordan, Austria, Switzerland)
-    StorageUnit: [] # battery, H2, li-ion, vanadium, lfp, lair, pair, iron-air and more
-    Store: [] # li-ion, vanadium, lfp, lair, pair, iron-air and more
-    # See all available options for Store and StorageUnit in https://pypsa-earth.readthedocs.io/en/latest/user-guide/configuration/#storage-technologies
-    Link: [] # H2 pipeline
-
 electricity:
   # ----------------- Existing powerplants -------------------
   powerplants_filter: (DateOut >= 2023 or DateOut != DateOut) and (DateIn <= 2023 or DateIn != DateIn)
@@ -81,6 +73,14 @@ electricity:
   #   filepaths:
   #   - data/custom_powerplants_US.csv
   #   method: merge
+
+  # ----------------- Electricity generation -------------------
+  extendable_carriers:
+    Generator: [] # Remove 'offwind-ac' and 'offwind-dc' for landlocked countries (e.g., Jordan, Austria, Switzerland)
+    StorageUnit: [] # battery, H2, li-ion, vanadium, lfp, lair, pair, iron-air and more
+    Store: [] # li-ion, vanadium, lfp, lair, pair, iron-air and more
+    # See all available options for Store and StorageUnit in https://pypsa-earth.readthedocs.io/en/latest/user-guide/configuration/#storage-technologies
+    Link: [] # H2 pipeline
 
   # ----------------- Grid topology -------------------
   base_voltage: 380.
