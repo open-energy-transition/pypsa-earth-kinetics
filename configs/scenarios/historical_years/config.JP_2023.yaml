@@ -59,6 +59,12 @@ load_options:
 
 # ------------------- Electricity grid -------------------
 
+clustering:
+  simplify_network:
+    p_threshold_drop_isolated: false
+    p_threshold_merge_isolated: false
+    s_threshold_fetch_isolated: 0.005
+
 electricity:
   # ----------------- Existing powerplants -------------------
   powerplants_filter: (DateOut >= 2023 or DateOut != DateOut) and (DateIn <= 2023 or DateIn != DateIn)
@@ -376,10 +382,10 @@ sector:
     AB_2023: 4.245e-3
 
   # ------------------- Biomass sector -------------------
-  biomass_transport: true # biomass transport between nodes
+  biomass_transport: false # biomass transport between nodes
   biomass_transport_default_cost: 0.1 #EUR/km/MWh
-  solid_biomass_potential: 40 # TWh/a, Potential of whole modelled area
-  biogas_potential: 0.5 # TWh/a, Potential of whole modelled area
+  solid_biomass_potential: 120.73 # TWh/a, Potential of whole modelled area
+  biogas_potential: 0.042 # TWh/a, Potential of whole modelled area
 
 
   # ------------------- Electricity distribution grid -------------------
