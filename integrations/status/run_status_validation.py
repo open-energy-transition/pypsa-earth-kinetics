@@ -138,7 +138,7 @@ try:
                 "--configfile",
                 str(temporary_config),
                 "--rerun-incomplete",
-                "visualize_data",
+                getattr(snakemake.params, "status_target", "visualize_data"),
             ],
             cwd=status_repository,
             log_path=log_path,
