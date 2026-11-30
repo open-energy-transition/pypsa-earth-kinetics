@@ -143,8 +143,12 @@ costs:
   efficiency: # per unit
 
 co2:
-  # TODO: update CO2 limit
-  limit: 9.348e+8     # annual cap [tCO2/year], https://www.iea.org/countries/japan/emissions
+  # Japan Global Warming Countermeasures Plan 2025.
+  # FY2030: 677 Mt energy-related + 70 Mt non-energy-related CO2.
+  # https://www.env.go.jp/content/000338678.pdf
+  limit: 7.47e+8 # annual CO2 cap [tCO2/year]; provisional model scope alignment
+  sector_policy:
+    policy_file: "configs/policy/co2_sector_limits_jp_gw_plan2025_conservative.csv"
   base: 4.465e+8     # power sector emissions JP 2023, https://www.iea.org/countries/japan/emissions
   emission_price: 0. # [currency/tCO2]; active via Ep wildcard
   automatic_emission: # derive co2.limit from historical emission data instead of the value above
