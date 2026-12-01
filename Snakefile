@@ -793,6 +793,7 @@ rule build_powerplants:
 
 rule add_electricity:
     params:
+        waste=config["sector"].get("waste", {}),
         countries=config["countries"],
         output_currency=config["costs"]["output_currency"],
         fill_values=config["costs"]["fill_values"],
@@ -1121,6 +1122,7 @@ if config["monte_carlo"]["options"].get("add_to_snakefile", False) == False:
 
     rule solve_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -1189,6 +1191,7 @@ if config["monte_carlo"]["options"].get("add_to_snakefile", False) == True:
 
     rule solve_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -2039,6 +2042,7 @@ if config["foresight"] == "overnight":
 
     rule solve_sector_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -2560,6 +2564,7 @@ if config["foresight"] == "myopic":
 
     rule solve_network_myopic:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             foresight=config["foresight"],
             planning_horizons=config["scenario"]["planning_horizons"],

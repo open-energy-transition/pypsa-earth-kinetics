@@ -303,6 +303,37 @@ def add_carrier_buses(n: pypsa.Network, carrier: str, nodes: list = None) -> Non
 
     nodes = missing_nodes
 
+    # Waste supply is limited by annual availability.
+    if carrier == "waste":
+        from _helpers import waste_country_value
+
+        waste_countries = locations.astype(str)
+        potential = waste_countries.map(
+            lambda country: waste_country_value(
+                options["waste"]["potential"],
+                country,
+                snakemake.params.countries,
+                year=int(snakemake.wildcards.planning_horizons),
+                required=country in waste_power_countries,
+            )
+        ).fillna(np.inf)
+        n.buses.loc[nodes, "country"] = waste_countries.to_numpy()
+        n.carriers.loc["waste", "co2_emissions"] = 0.0
+
+        n_years = n.snapshot_weightings.generators.sum() / 8760.0
+
+        n.add(
+            "Generator",
+            nodes,
+            bus=nodes,
+            carrier=carrier,
+            p_nom_extendable=True,
+            marginal_cost=costs.at[carrier, "fuel"],
+            e_sum_max=potential.to_numpy() * 1e6 * n_years,
+            lifetime=np.inf,
+        )
+        return
+
     n.add(
         "Store",
         nodes + " Store",
@@ -999,6 +1030,77 @@ def add_hydrogen(n: pypsa.Network, costs: pd.DataFrame) -> None:
             )
 
 
+def add_direct_waste_demand(n, energy_totals, sector):
+    """Add direct waste consumption and its associated CO2 emissions."""
+    column = f"{sector} waste"
+    if column not in energy_totals:
+        return
+
+    demand = energy_totals[column]
+    demand = demand[demand.gt(0)]
+
+    if demand.empty:
+        return
+
+    add_carrier_buses(n, "waste")
+
+    names = demand.index + f" {sector} waste"
+    power = demand.to_numpy() * 1e6 / 8760
+
+    n.add(
+        "Load",
+        names,
+        bus=demand.index + " waste",
+        carrier=column,
+        p_set=power,
+    )
+    n.loads.loc[names, "sector"] = sector
+    n.loads.loc[names, "country"] = demand.index.to_numpy()
+
+    emissions = names + " emissions"
+    n.add(
+        "Load",
+        emissions,
+        bus="co2 atmosphere",
+        carrier="waste emissions",
+        p_set=-power * float(options["waste"]["final_co2_intensity"]),
+    )
+    n.loads.loc[emissions, "sector"] = sector
+    n.loads.loc[emissions, "country"] = demand.index.to_numpy()
+
+
+def finalize_waste_supply(n):
+    """Limit unconfigured waste supply to represented final consumption."""
+    supply = n.generators.loc[
+        n.generators.carrier.eq("waste")
+        & n.generators.bus.map(n.buses.carrier).eq("waste")
+        & np.isinf(n.generators.e_sum_max)
+    ]
+
+    if supply.empty:
+        return
+
+    loads = n.loads.loc[
+        n.loads.carrier.isin(
+            [
+                "residential waste",
+                "services waste",
+                "agriculture waste",
+                "waste for industry",
+            ]
+        )
+    ]
+
+    energy = n.get_switchable_as_dense("Load", "p_set")
+    energy = energy[loads.index].mul(n.snapshot_weightings.generators, axis=0).sum()
+
+    consumption = energy.groupby(loads.bus.map(n.buses.country)).sum()
+
+    for name, generator in supply.iterrows():
+        country = n.buses.at[generator.bus, "country"]
+        n.generators.at[name, "e_sum_max"] = consumption.get(country, 0.0)
+
+
 def define_spatial(nodes: list, options: dict) -> SimpleNamespace:
     """
     Namespace for spatial.
@@ -1019,6 +1121,8 @@ def define_spatial(nodes: list, options: dict) -> SimpleNamespace:
     global spatial
 
     spatial.nodes = nodes
+
+    # Waste availability is assigned by country after spatial initialization.
 
     # biomass
 
@@ -2379,6 +2483,58 @@ def add_industry(
         n.links.loc[industry_buses, "sector"] = "industry"
         n.links.loc[industry_buses, "subsector"] = normalized_subsector
 
+    # Industrial waste consumption by subsector.
+    if (
+        "waste" in industrial_demand_by_subsector.columns.get_level_values("carrier")
+        and industrial_demand_by_subsector["waste"].sum().sum() > 0
+    ):
+        waste_demand = industrial_demand_by_subsector["waste"].loc[spatial.nodes]
+        add_carrier_buses(n, "waste")
+        n.carriers.loc["waste", "co2_emissions"] = 0.0
+
+        for subsector in waste_demand.columns:
+            demand = waste_demand[subsector].fillna(0.0)
+            active_nodes = demand.index[demand.gt(0.0)]
+            if active_nodes.empty:
+                continue
+
+            normalized = _normalize_industry_subsector(subsector)
+            buses = active_nodes + f" waste for industry {normalized}"
+
+            n.add(
+                "Bus",
+                buses,
+                location=active_nodes,
+                carrier="waste for industry",
+                country=_country_for_nodes(n, active_nodes).to_numpy(),
+            )
+            n.add(
+                "Load",
+                buses,
+                bus=buses,
+                carrier="waste for industry",
+                p_set=demand.loc[active_nodes].to_numpy() / 8760,
+            )
+            n.loads.loc[buses, "sector"] = "industry"
+            n.loads.loc[buses, "subsector"] = normalized
+
+            n.add(
+                "Link",
+                buses,
+                bus0=spatial.waste.df.loc[active_nodes, "nodes"].to_numpy(),
+                bus1=buses,
+                bus2="co2 atmosphere",
+                carrier="waste for industry",
+                p_nom_extendable=True,
+                efficiency=1.0,
+                efficiency2=float(options["waste"]["final_co2_intensity"]),
+                sector="industry",
+                subsector=normalized,
+            )
+            n.links.loc[buses, "country"] = _country_for_nodes(
+                n, active_nodes
+            ).to_numpy()
+
     ########################################################### CARRIER = HEAT
     # TODO simplify bus expression
     n.add(
@@ -3539,6 +3695,34 @@ def add_services(
     #     carrier="biomass emissions",
     #     p_set=-co2,
     # )
+    if "services waste" in energy_totals and energy_totals["services waste"].sum() > 0:
+        add_carrier_buses(n, "waste")
+        n.carriers.loc["waste", "co2_emissions"] = 0.0
+
+        p_set_waste = p_set_from_scaling(
+            "services waste",
+            profile_residential,
+            energy_totals,
+            temporal_resolution,
+        )
+
+        n.add(
+            "Load",
+            spatial.nodes,
+            suffix=" services waste",
+            bus=spatial.waste.df.loc[spatial.nodes, "nodes"].to_numpy(),
+            carrier="services waste",
+            p_set=p_set_waste,
+        )
+
+        _add_country_emission_loads(
+            n,
+            p_set_waste * float(options["waste"]["final_co2_intensity"]),
+            name="services waste emissions",
+            carrier="waste emissions",
+            sector="services",
+        )
+
     p_set_oil = p_set_from_scaling(
         "services oil", profile_residential, energy_totals, temporal_resolution
     )
@@ -4417,8 +4601,38 @@ if __name__ == "__main__":
     # Prepare the costs dataframe
     costs = read_csv_nafix(snakemake.input.costs, index_col=0)
 
+    waste = options.get("waste", {})
+    waste_power = options.get("conventional_generation", {}).get("waste") == "waste"
+    waste_power_nodes = n.generators.loc[n.generators.carrier.eq("waste"), "bus"]
+    waste_power_countries = set(waste_power_nodes.map(n.buses.country))
+
+    if n.generators.carrier.eq("waste").any() and not waste_power:
+        raise ValueError("Map waste to waste in sector.conventional_generation.")
+
+    if waste_power_countries:
+        if waste.get("co2_intensity") is None:
+            raise ValueError("Missing waste.co2_intensity.")
+        costs.loc["waste"] = costs.loc["waste CHP"]
+
+    costs.at["waste", "fuel"] = waste["fuel_cost"]
+    costs.at["waste", "CO2 intensity"] = waste.get("co2_intensity") or 0.0
+
     # Define spatial for biomass and co2. They require the same spatial definition
     spatial = define_spatial(pop_layout.index, options)
+
+    node_countries = _country_for_nodes(n, spatial.nodes)
+    waste_countries = pd.Index(node_countries.unique())
+    spatial.waste = SimpleNamespace(
+        nodes=waste_countries + " waste",
+        locations=waste_countries,
+        df=pd.DataFrame(
+            {
+                "nodes": node_countries + " waste",
+                "locations": node_countries,
+            },
+            index=spatial.nodes,
+        ),
+    )
 
     # TODO logging
 
@@ -4509,9 +4723,11 @@ if __name__ == "__main__":
         add_agriculture(
             n, costs, nodal_energy_totals_fn=snakemake.input.nodal_energy_totals
         )
+        add_direct_waste_demand(n, energy_totals, "agriculture")
 
     if enable["residential"]:
         add_residential(n, costs, energy_totals)
+        add_direct_waste_demand(n, energy_totals, "residential")
 
     if enable["services"]:
         add_services(n, costs, energy_totals)
@@ -4538,6 +4754,8 @@ if __name__ == "__main__":
         if m is not None:
             n = average_every_nhours(n, m.group(0))
             break
+
+    finalize_waste_supply(n)
 
     co2 = snakemake.params.co2
     if co2["budget"]["enable"]:

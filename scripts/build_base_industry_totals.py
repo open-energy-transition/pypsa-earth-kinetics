@@ -13,7 +13,7 @@ from pathlib import Path
 import country_converter as coco
 import pandas as pd
 from _helpers import aggregate_fuels, get_conv_factors, read_csv_nafix
-from unsd import prepare_demand_rows, select_industry
+from unsd import WASTE_FUELS, prepare_demand_rows, select_industry
 
 # def calc_industry_base(df):
 
@@ -190,6 +190,8 @@ if __name__ == "__main__":
         for element in element_list
     }
 
+    fuel_dict.update(dict.fromkeys(WASTE_FUELS, "waste"))
+
     if sdmx_structure:
         rows = prepare_demand_rows(
             Path(sdmx_structure).parent,
@@ -213,8 +215,10 @@ if __name__ == "__main__":
     industry_totals_base = create_industry_base_totals(df_yr)
 
     # Ensure all expected carriers exist for every configured country
+    carriers = ["electricity", "gas", "coal", "oil", "biomass", "heat", "waste"]
+
     for country in countries:
-        for carrier in ["electricity", "gas", "coal", "oil", "biomass", "heat"]:
+        for carrier in carriers:
             if (country, carrier) not in industry_totals_base.index:
                 industry_totals_base.loc[(country, carrier), :] = 0.0
 
