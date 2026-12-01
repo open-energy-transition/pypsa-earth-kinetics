@@ -22,6 +22,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
+* Fix planning horizon type handling when determining the previous investment horizon in myopic workflows [PR #2171](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2171)
+
 * Fix sectoral demand profile normalization for unequal snapshot durations [PR #2170](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2170)
 
 * Fix bidirectional electricity distribution losses and preserve final electricity demand when accounting for distribution efficiency [PR #2169](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2169)
