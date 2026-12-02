@@ -470,6 +470,9 @@ sector:
     waste: waste
   keep_existing_capacities: true
 
+  extendable_carriers:
+    Link: []
+
   marginal_cost_storage: 0
 
 

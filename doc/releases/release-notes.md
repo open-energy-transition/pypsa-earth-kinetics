@@ -24,6 +24,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
+* Make capacity expansion of sector-coupled electricity generation technologies configurable through `sector.extendable_carriers.Link`, preserving existing default behaviour [PR #2175](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2175)
+
 * Fix the mapping of solid biomass power plants to the biomass carrier to prevent existing generation capacities from being excluded [PR #2172](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2172)
 
 * Fix planning horizon type handling when determining the previous investment horizon in myopic workflows [PR #2171](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2171)
