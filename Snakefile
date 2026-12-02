@@ -449,6 +449,11 @@ rule base_network:
         country_shapes="resources/" + RDIR + "shapes/country_shapes.geojson",
         offshore_shapes="resources/" + RDIR + "shapes/offshore_shapes.geojson",
         custom_line_types="data/custom_line_types.csv",
+        link_overrides=lambda wildcards: (
+            [config["base_network"]["link_overrides"]]
+            if config["base_network"].get("link_overrides")
+            else []
+        ),
     output:
         "networks/" + RDIR + "base.nc",
     log:

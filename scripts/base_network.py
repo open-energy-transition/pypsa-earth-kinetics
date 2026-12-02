@@ -823,6 +823,36 @@ def _set_countries_and_substations(
     return buses
 
 
+def _apply_link_overrides(n, path):
+    """Apply optional link capacity and topology corrections."""
+    overrides = pd.read_csv(
+        path, dtype={"name": str, "bus0": str, "bus1": str}
+    ).set_index("name")
+
+    if overrides.index.has_duplicates:
+        raise ValueError("Duplicate link overrides")
+
+    for name, row in overrides.iterrows():
+        if name not in n.links.index:
+            raise ValueError(f"Unknown link override: {name}")
+
+        link = n.links.loc[name]
+        if link.carrier not in {"DC", "B2B"}:
+            raise ValueError(f"Unexpected carrier for {name}")
+
+        if {str(link.bus0), str(link.bus1)} != {row.bus0, row.bus1}:
+            raise ValueError(f"Unexpected endpoints for {name}")
+
+        if row.action == "set":
+            if not np.isfinite(row.p_nom_mw) or row.p_nom_mw <= 0:
+                raise ValueError(f"Invalid capacity for {name}")
+            n.links.at[name, "p_nom"] = row.p_nom_mw
+        elif row.action == "remove":
+            n.remove("Link", name)
+        else:
+            raise ValueError(f"Unknown override action for {name}")
+
+
 def base_network(
     inputs: object,
     base_network_config: dict,
@@ -935,6 +965,9 @@ def base_network(
 
     n.add("Transformer", transformers.index, **transformers)
     n.add("Link", converters.index, **converters)
+
+    if getattr(inputs, "link_overrides", []):
+        _apply_link_overrides(n, inputs.link_overrides[0])
 
     # greenfield capacity expansion is represented with null capacity using num_parallel==0
     n.lines["num_parallel"] = n.lines["num_parallel"].where(
