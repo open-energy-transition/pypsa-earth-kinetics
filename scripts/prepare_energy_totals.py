@@ -254,6 +254,101 @@ if __name__ == "__main__":
         )
     )
 
+    # Allocate projected final energy to heating and other end uses.
+    heat_shares = read_csv_nafix(snakemake.input.heat_end_use_shares)
+
+    # Require a complete and unique set of fuel shares per country and sector.
+    required_fuels = {"electricity", "gas", "oil", "biomass"}
+
+    if heat_shares.duplicated(["country", "sector", "fuel"]).any():
+        raise ValueError("Duplicate heat end-use shares.")
+
+    for (country, sector), rows in heat_shares.groupby(["country", "sector"]):
+        if sector not in {"residential", "services"}:
+            raise ValueError(f"Unsupported heat sector: {sector}")
+
+        if set(rows.fuel) != required_fuels:
+            raise ValueError(f"Incomplete heat end-use shares: {country}, {sector}")
+
+    for row in heat_shares.itertuples(index=False):
+        country, sector, fuel = row.country, row.sector, row.fuel
+
+        if country not in countries:
+            continue
+
+        space_share = row.space_share
+        water_share = row.water_share
+
+        if not (
+            0 <= space_share <= 1
+            and 0 <= water_share <= 1
+            and space_share + water_share <= 1
+        ):
+            raise ValueError(f"Invalid heat end-use shares: {row}")
+
+        if sector == "residential" and fuel == "electricity":
+            total = energy_totals.at[country, "electricity residential"]
+        else:
+            total = energy_totals.at[country, f"{sector} {fuel}"]
+            legacy_heat_column = f"{sector} heat {fuel}"
+            if legacy_heat_column in energy_totals.columns:
+                total += energy_totals.at[country, legacy_heat_column]
+
+        energy_totals.at[country, f"final {sector} space {fuel}"] = total * space_share
+        energy_totals.at[country, f"final {sector} water {fuel}"] = total * water_share
+        energy_totals.at[country, f"final {sector} other {fuel}"] = total * (
+            1 - space_share - water_share
+        )
+
+    # Convert final heating energy into useful heat.
+    for row in heat_shares.itertuples(index=False):
+        country, sector, fuel = row.country, row.sector, row.fuel
+
+        if country not in countries:
+            continue
+
+        for use in ("space", "water"):
+            efficiency = getattr(row, f"{use}_efficiency")
+
+            if not 0 < efficiency < float("inf"):
+                raise ValueError(f"Invalid heating efficiency: {row}")
+
+            energy_totals.at[country, f"useful {sector} {use} {fuel}"] = (
+                energy_totals.at[country, f"final {sector} {use} {fuel}"] * efficiency
+            )
+
+    # Include purchased heat separately from electricity and fuel consumption.
+    for (country, sector), rows in heat_shares.groupby(["country", "sector"]):
+        if country not in countries:
+            continue
+
+        for use in ("space", "water"):
+            column = f"total {sector} {use}"
+            purchased = (
+                base_energy_totals.at[country, column]
+                * growth_factors.at[country, column]
+                * efficiency_gains.at[country, column]
+            )
+
+            energy_totals.at[country, f"heat end use {sector}"] = 1
+            # Preserve direct renewable heat separately from purchased heat.
+            direct_total = 0.0
+            for source in ("geothermal", "solar thermal"):
+                share = base_energy_totals.at[
+                    country, f"{sector} direct {source} share"
+                ]
+                direct = purchased * share
+                energy_totals.at[country, f"direct {sector} {use} {source}"] = direct
+                direct_total += direct
+
+            energy_totals.at[country, f"purchased {sector} {use}"] = (
+                purchased - direct_total
+            )
+            energy_totals.at[country, f"useful {sector} {use}"] = purchased + sum(
+                energy_totals.at[country, f"useful {sector} {use} {fuel}"]
+                for fuel in rows.fuel
+            )
+
     # Road
     energy_totals["total road"] = (
         (1 - fuel_cell_share - electric_share)

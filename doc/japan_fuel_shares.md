@@ -142,3 +142,9 @@ not establish the correctness of total useful heat demand.
 - District heating shares have not yet been calibrated for Japan.
 - Validation covers demand preprocessing and the 2023 annual
   pre-network, but not optimization with the revised shares.
+
+## Updated heating calibration
+
+For the revised end-use allocation and useful heat demand
+reconstruction, see
+[Japan heat demand calibration](japan_heat_calibration.md).
