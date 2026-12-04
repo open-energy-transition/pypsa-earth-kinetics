@@ -225,7 +225,8 @@ if STATUS_ENABLED:
             status_repository=STATUS_REPOSITORY,
             status_environment_prefix=STATUS_ENVIRONMENT_PREFIX,
             countries=config["countries"],
-            year=STATUS_REFERENCE_YEAR,
+            reference_year=STATUS_REFERENCE_YEAR,
+            model_year=STATUS_ELECTRICITY_MODEL_YEAR,
             validation_name=lambda wildcards: (
                 f"{wildcards.validation_label}/"
                 f"{wildcards.run_name}/"
@@ -269,7 +270,8 @@ if STATUS_ENABLED:
             status_target="validate_all",
             status_environment_prefix=STATUS_ENVIRONMENT_PREFIX,
             countries=config["countries"],
-            year=STATUS_REFERENCE_YEAR,
+            reference_year=STATUS_REFERENCE_YEAR,
+            model_year=lambda wc: int(wc.planning_horizons),
             validation_name=lambda wildcards: (
                 f"{wildcards.validation_label}/"
                 f"{wildcards.run_name}/"
