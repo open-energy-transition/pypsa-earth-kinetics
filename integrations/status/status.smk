@@ -266,6 +266,7 @@ if STATUS_ENABLED:
             ),
         params:
             status_repository=STATUS_REPOSITORY,
+            status_target="validate_all",
             status_environment_prefix=STATUS_ENVIRONMENT_PREFIX,
             countries=config["countries"],
             year=STATUS_REFERENCE_YEAR,

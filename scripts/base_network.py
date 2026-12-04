@@ -823,6 +823,93 @@ def _set_countries_and_substations(
     return buses
 
 
+def _apply_link_overrides(n, path):
+    """Apply link overrides using OSM references and geographic endpoints."""
+    overrides = pd.read_csv(path, dtype={"name": str}).set_index("name")
+
+    if overrides.index.has_duplicates:
+        raise ValueError("Duplicate link overrides")
+
+    tolerance_km = 2.0
+
+    def endpoint_matches(bus, row, endpoint):
+        point = n.buses.loc[bus]
+        lon = row[f"{endpoint}_lon"]
+        lat = row[f"{endpoint}_lat"]
+        voltage = row[f"{endpoint}_voltage_kv"]
+
+        dx = (point.x - lon) * np.cos(np.radians(lat)) * 111.32
+        dy = (point.y - lat) * 111.32
+
+        return np.hypot(dx, dy) <= tolerance_km and np.isclose(point.v_nom, voltage)
+
+    def matches(name, row):
+        link = n.links.loc[name]
+
+        if link.carrier != row.carrier:
+            return False
+
+        return (
+            endpoint_matches(link.bus0, row, "bus0")
+            and endpoint_matches(link.bus1, row, "bus1")
+        ) or (
+            endpoint_matches(link.bus1, row, "bus0")
+            and endpoint_matches(link.bus0, row, "bus1")
+        )
+
+    actions = {}
+
+    for name, row in overrides.iterrows():
+        if row.carrier not in {"DC", "B2B"}:
+            raise ValueError(f"Unexpected override carrier: {name}")
+
+        if name in n.links.index and matches(name, row):
+            selected = name
+        else:
+            candidates = n.links.index[n.links.carrier.eq(row.carrier)]
+
+            # Retain the original OSM reference for DC line segments.
+            # Converter identifiers may change during network construction.
+            if row.carrier == "DC":
+                osm_id = name.split("-")[0]
+                candidates = [
+                    candidate
+                    for candidate in candidates
+                    if candidate.split("-")[0] == osm_id
+                ]
+
+            candidates = [
+                candidate for candidate in candidates if matches(candidate, row)
+            ]
+
+            if len(candidates) != 1:
+                raise ValueError(
+                    f"Cannot uniquely resolve override {name} "
+                    f"({row.corridor}): {candidates}"
+                )
+
+            selected = candidates[0]
+
+        if selected in actions:
+            raise ValueError(f"Multiple overrides for {selected}")
+
+        if row.action == "set":
+            if not np.isfinite(row.p_nom_mw) or row.p_nom_mw <= 0:
+                raise ValueError(f"Invalid capacity for {name}")
+        elif row.action != "remove":
+            raise ValueError(f"Unknown override action for {name}")
+
+        actions[selected] = row
+
+    for name, row in actions.items():
+        if row.action == "set":
+            n.links.at[name, "p_nom"] = row.p_nom_mw
+        else:
+            n.remove("Link", name)
+
+    logger.info("Applied %d geographic link overrides", len(actions))
+
+
 def base_network(
     inputs: object,
     base_network_config: dict,
@@ -935,6 +1022,9 @@ def base_network(
 
     n.add("Transformer", transformers.index, **transformers)
     n.add("Link", converters.index, **converters)
+
+    if getattr(inputs, "link_overrides", []):
+        _apply_link_overrides(n, inputs.link_overrides[0])
 
     # greenfield capacity expansion is represented with null capacity using num_parallel==0
     n.lines["num_parallel"] = n.lines["num_parallel"].where(
