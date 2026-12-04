@@ -148,6 +148,29 @@ def calc_sector(sector):
 
             sectors_dfs[sector] = df_sector.copy()
 
+            # Distinguish purchased heat from direct renewable heat.
+            heat_sectors = {
+                "consumption by households": "residential",
+                "services": "services",
+            }
+
+            if sector in heat_sectors:
+                name = heat_sectors[sector]
+                heat_rows = df_sector.loc[df_sector.Commodity.isin(heat)]
+                total_heat = heat_rows.Quantity_TWh.sum()
+
+                for source, commodity in {
+                    "geothermal": "Direct use of geothermal heat",
+                    "solar thermal": "Direct use of solar thermal heat",
+                }.items():
+                    direct_heat = heat_rows.loc[
+                        heat_rows.Commodity.eq(commodity), "Quantity_TWh"
+                    ].sum()
+
+                    energy_totals_base.at[country, f"{name} direct {source} share"] = (
+                        direct_heat / total_heat if total_heat > 0 else 0.0
+                    )
+
             waste_mask = df_sector.Commodity.isin(WASTE_FUELS)
             waste_demand = df_sector.loc[waste_mask, "Quantity_TWh"].sum()
             waste_sectors = {

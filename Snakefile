@@ -1799,6 +1799,7 @@ rule prepare_energy_totals:
         growth_factors_cagr="data/demand/growth_factors_cagr.csv",
         district_heating="data/demand/district_heating.csv",
         fuel_shares="data/demand/fuel_shares.csv",
+        heat_end_use_shares="data/demand/heat_end_use_shares.csv",
     output:
         energy_totals="resources/" + SECDIR + "energy_totals_{planning_horizons}.csv",
     script:

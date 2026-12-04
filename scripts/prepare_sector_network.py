@@ -2770,7 +2770,7 @@ Missing data:
 """
 
 
-def align_transport_profile(
+def align_temporal_profile(
     profile: pd.DataFrame,
     snapshots: pd.Index,
     aggregation: str,
@@ -2788,20 +2788,26 @@ def align_transport_profile(
     if not isinstance(profile.index, pd.DatetimeIndex) or not isinstance(
         snapshots, pd.DatetimeIndex
     ):
-        raise ValueError("Cannot align transport profiles with non-datetime snapshots.")
+        raise ValueError("Cannot align temporal profiles with non-datetime snapshots.")
 
-    target_frequency = snapshots.freqstr
+    if len(snapshots) < 2:
+        raise ValueError("Cannot infer snapshot duration.")
 
-    if target_frequency is None and len(snapshots) >= 3:
-        target_frequency = pd.infer_freq(snapshots)
+    target_frequency = snapshots[1] - snapshots[0]
 
-    if target_frequency is None:
-        raise ValueError(
-            "Cannot infer the network snapshot frequency required "
-            "to align transport profiles."
-        )
+    if (
+        target_frequency <= pd.Timedelta(0)
+        or not (snapshots[1:] - snapshots[:-1] == target_frequency).all()
+    ):
+        raise ValueError("Network snapshots must be regularly spaced.")
 
-    resampler = profile.resample(target_frequency)
+    # Align aggregation intervals with the actual network snapshots.
+    resampler = profile.resample(
+        target_frequency,
+        origin=snapshots[0],
+        label="left",
+        closed="left",
+    )
 
     if aggregation == "mean":
         aligned = resampler.mean()
@@ -2899,19 +2905,19 @@ def add_land_transport(
         parse_dates=True,
     )
 
-    transport = align_transport_profile(
+    transport = align_temporal_profile(
         transport,
         n.snapshots,
         aggregation="mean",
     )
 
-    avail_profile = align_transport_profile(
+    avail_profile = align_temporal_profile(
         avail_profile,
         n.snapshots,
         aggregation="mean",
     )
 
-    dsm_profile = align_transport_profile(
+    dsm_profile = align_temporal_profile(
         dsm_profile,
         n.snapshots,
         aggregation="max",
@@ -3212,6 +3218,12 @@ def add_heat(
     )  # only needed with heat dep. hp cop allowed from config
     # TODO add option heat_dep_hp_cop to the config
 
+    # Aggregate hourly heat profiles to the network resolution.
+    heat_demand = align_temporal_profile(heat_demand, n.snapshots, "mean")
+    solar_thermal = align_temporal_profile(solar_thermal, n.snapshots, "mean")
+    gshp_cop = align_temporal_profile(gshp_cop, n.snapshots, "mean")
+    ashp_cop = align_temporal_profile(ashp_cop, n.snapshots, "mean")
+
     # Share of district heating at each node
     district_heat_share = read_csv_nafix(district_heat_share_fn, index_col=0)
     # TODO options?
@@ -3233,6 +3245,43 @@ def add_heat(
         # print(f"assumed space heat reduction of {dE*100} %")
         for sector in sectors:
             heat_demand[sector + " space"] = (1 - dE) * heat_demand[sector + " space"]
+
+    # Allocate purchased heat separately from decentral heating demand.
+    purchased_heat = None
+    if options["district_heating"].get("use_purchased_heat", False):
+        purchased_heat = heat_demand.copy()
+
+        for sector in sectors:
+            for use in ("space", "water"):
+                key = f"{sector} {use}"
+                total = energy_totals[f"total {key}"]
+
+                marker = f"heat end use {sector}"
+                if marker in energy_totals.columns:
+                    calibrated = energy_totals[marker].eq(1)
+                    total = total.where(~calibrated, energy_totals[f"useful {key}"])
+
+                purchased_column = f"purchased {key}"
+                if purchased_column in energy_totals.columns:
+                    annual_purchased = energy_totals[purchased_column]
+                elif sector == "services":
+                    annual_purchased = total
+                else:
+                    raise ValueError(f"Missing purchased heat data: {key}")
+
+                share = annual_purchased.div(total.where(total > 0)).fillna(0)
+
+                if not share.between(0, 1).all():
+                    raise ValueError(f"Invalid purchased heat share: {key}")
+
+                node_share = pop_layout.ct.reindex(heat_demand[key].columns).map(share)
+
+                if node_share.isna().any():
+                    raise ValueError(f"Missing purchased heat allocation: {key}")
+
+                purchased_heat[key] = heat_demand[key].multiply(node_share, axis=1)
+
+        heat_demand = heat_demand - purchased_heat
 
     heat_systems = [
         "residential rural",
@@ -3263,7 +3312,9 @@ def add_heat(
             elif "urban central" in name:
                 factor = dist_fraction[h_nodes[name]]
             elif "urban decentral" in name:
-                factor = urban_fraction[h_nodes[name]] - dist_fraction[h_nodes[name]]
+                factor = urban_fraction[h_nodes[name]]
+                if purchased_heat is None:
+                    factor = factor - dist_fraction[h_nodes[name]]
             else:
                 raise NotImplementedError(
                     f" {name} not in " f"heat systems: {heat_systems}"
@@ -3278,7 +3329,11 @@ def add_heat(
                     .multiply(factor)
                 )
 
-        if name == "urban central":
+        if name == "urban central" and purchased_heat is not None:
+            heat_load = purchased_heat.T.groupby(level=1).sum().T[h_nodes[name]] * (
+                1 + options["district_heating"]["district_heating_loss"]
+            )
+        elif name == "urban central":
             heat_load = (
                 heat_demand.T.groupby(level=1)
                 .sum()
@@ -3296,6 +3351,57 @@ def add_heat(
             carrier=name + " heat",
             p_set=heat_load.loc[n.snapshots],
         )
+
+        # Represent direct geothermal heat independently of heat pumps.
+        if name != "urban central" and purchased_heat is not None:
+            heat_sector = name.split()[0]
+
+            columns = [
+                f"direct {heat_sector} {use} geothermal" for use in ("space", "water")
+            ]
+
+            if all(col in energy_totals for col in columns):
+                geothermal = energy_totals[columns].sum(axis=1)
+
+                decentral = sum(
+                    energy_totals[f"useful {heat_sector} {use}"]
+                    - energy_totals[f"purchased {heat_sector} {use}"]
+                    for use in ("space", "water")
+                )
+
+                share = geothermal.div(decentral.where(decentral > 0)).fillna(0)
+
+                if not share.between(0, 1).all():
+                    raise ValueError("Invalid direct geothermal heat share.")
+
+                node_share = (
+                    pop_layout.ct.map(share).reindex(heat_load.columns).fillna(0)
+                )
+
+                profile = heat_load.loc[n.snapshots].multiply(node_share, axis=1)
+
+                capacity = profile.max()
+                capacity = capacity[capacity > 0]
+
+                if not capacity.empty:
+                    carrier = f"{name} geothermal heat"
+                    nodes = capacity.index
+                    names = nodes + f" {carrier}"
+
+                    availability = profile[nodes].div(capacity)
+                    availability.columns = names
+
+                    n.add("Carrier", carrier)
+                    n.add(
+                        "Generator",
+                        names,
+                        bus=nodes + f" {name} heat",
+                        carrier=carrier,
+                        p_nom=capacity.to_numpy(),
+                        p_nom_extendable=False,
+                        p_min_pu=availability,
+                        p_max_pu=availability,
+                    )
 
         ## Add heat pumps
 
@@ -3424,6 +3530,42 @@ def add_heat(
             gas_boilers = h_nodes[name] + f" {name} gas boiler"
             n.links.loc[gas_boilers, "sector"] = emission_sector
             n.links.loc[gas_boilers, "subsector"] = emission_subsector
+
+            # Optional decentral fuel-fired heating technologies.
+            for fuel, enabled, key in [
+                ("oil", options.get("oil_boilers", False), "decentral oil boiler"),
+                ("biomass", options.get("biomass_boilers", False), "biomass boiler"),
+            ]:
+                if not enabled or name_type != "decentral":
+                    continue
+
+                boiler_names = h_nodes[name] + f" {name} {fuel} boiler"
+                fuel_buses = (
+                    getattr(spatial, fuel).df.loc[h_nodes[name], "nodes"].to_numpy()
+                )
+
+                emission_attributes = {}
+                if fuel == "oil":
+                    emission_attributes = {
+                        "bus2": "co2 atmosphere",
+                        "efficiency2": costs.at["oil", "CO2 intensity"],
+                    }
+
+                n.add(
+                    "Link",
+                    boiler_names,
+                    bus0=fuel_buses,
+                    bus1=h_nodes[name] + f" {name} heat",
+                    carrier=f"{name} {fuel} boiler",
+                    efficiency=costs.at[key, "efficiency"],
+                    capital_cost=costs.at[key, "efficiency"] * costs.at[key, "fixed"],
+                    p_nom_extendable=True,
+                    lifetime=costs.at[key, "lifetime"],
+                    **emission_attributes,
+                )
+
+                n.links.loc[boiler_names, "sector"] = emission_sector
+                n.links.loc[boiler_names, "subsector"] = emission_subsector
 
         if options["solar_thermal_collector"]["enable"]:
             n.add("Carrier", name + " solar thermal")
@@ -3652,6 +3794,19 @@ def add_services(
     None
     """
     temporal_resolution = n.snapshot_weightings.generators
+
+    # Remove heating energy from direct demand for calibrated countries.
+    energy_totals = energy_totals.copy()
+    marker = "heat end use services"
+
+    if enable["heat"] and marker in energy_totals.columns:
+        calibrated = energy_totals[marker].eq(1)
+
+        for fuel in ("electricity", "gas", "oil", "biomass"):
+            energy_totals.loc[calibrated, f"services {fuel}"] = energy_totals.loc[
+                calibrated, f"final services other {fuel}"
+            ]
+
     buses = spatial.nodes.intersection(n.loads_t.p_set.columns)
 
     profile_residential = normalize_by_country(
@@ -3910,6 +4065,25 @@ def add_residential(
 
     temporal_resolution = n.snapshot_weightings.generators
 
+    # Remove heating energy from direct demand for calibrated countries.
+    energy_totals = energy_totals.copy()
+    calibrated = pd.Index([])
+    marker = "heat end use residential"
+
+    if enable["heat"] and marker in energy_totals.columns:
+        calibrated = energy_totals.index[energy_totals[marker].eq(1)]
+
+    if len(calibrated):
+        for fuel in ("oil", "gas", "biomass"):
+            energy_totals.loc[calibrated, f"residential {fuel}"] = energy_totals.loc[
+                calibrated, f"final residential other {fuel}"
+            ]
+            energy_totals.loc[calibrated, f"residential heat {fuel}"] = 0.0
+
+        energy_totals.loc[calibrated, "electricity residential"] = energy_totals.loc[
+            calibrated, "final residential other electricity"
+        ]
+
     heat_ind = (
         n.loads_t.p_set.filter(like="residential")
         .filter(like="heat")
@@ -3924,7 +4098,9 @@ def add_residential(
     )
     heat_shape = heat_shape.T.groupby(level=[0, 1]).sum().T
 
-    n.loads_t.p_set[heat_ind] = 1e6 * heat_shape_raw.mul(
+    # Preserve useful heat profiles for calibrated countries.
+    legacy_heat_ind = heat_ind[~heat_ind.str[:2].isin(calibrated)]
+    legacy_heat = 1e6 * heat_shape_raw.mul(
         energy_totals["total residential space"]
         + energy_totals["total residential water"]
         - energy_totals["residential heat biomass"]
@@ -3932,6 +4108,8 @@ def add_residential(
         - energy_totals["residential heat gas"],
         level=0,
     ).droplevel(level=0, axis=1).div(temporal_resolution, axis=0)
+
+    n.loads_t.p_set[legacy_heat_ind] = legacy_heat[legacy_heat_ind]
 
     heat_oil_demand = p_set_from_scaling(
         "residential heat oil", heat_shape, energy_totals, temporal_resolution
@@ -4024,6 +4202,9 @@ def add_residential(
     )
 
     for country in countries:
+        if country in calibrated:
+            continue
+
         rem_heat_demand = (
             energy_totals.loc[country, "total residential space"]
             + energy_totals.loc[country, "total residential water"]
@@ -4771,6 +4952,43 @@ if __name__ == "__main__":
     sanitize_locations(n)
     _assign_sector_link_countries(n)
     _assign_sector_load_countries(n)
+
+    # Store annual heating energy targets for historical calibration.
+    if options.get("enforce_historical_heat_fuel_mix", False):
+        targets = {}
+
+        for country in countries:
+            targets[country] = {}
+
+            for sector in ("residential", "services"):
+                marker = f"heat end use {sector}"
+
+                if (
+                    marker not in energy_totals
+                    or energy_totals.at[country, marker] != 1
+                ):
+                    continue
+
+                targets[country][sector] = {
+                    fuel: float(
+                        sum(
+                            energy_totals.at[country, f"final {sector} {use} {fuel}"]
+                            for use in ("space", "water")
+                        )
+                    )
+                    for fuel in ("electricity", "gas", "oil", "biomass")
+                }
+
+                targets[country][sector]["solar thermal"] = float(
+                    sum(
+                        energy_totals.at[
+                            country, f"direct {sector} {use} solar thermal"
+                        ]
+                        for use in ("space", "water")
+                    )
+                )
+
+        n.meta = {**n.meta, "historical_heat_fuel_targets": targets}
 
     n.export_to_netcdf(snakemake.output[0])
 

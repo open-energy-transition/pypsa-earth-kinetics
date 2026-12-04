@@ -1560,6 +1560,65 @@ def add_waste_generation_constraint(n, snapshots):
             )
 
 
+def add_historical_heat_fuel_constraints(n, snapshots):
+    """Preserve historical heating fuel consumption and direct solar heat."""
+    targets = n.meta.get("historical_heat_fuel_targets", {})
+
+    if not targets:
+        return
+
+    weights = n.snapshot_weightings.generators.loc[snapshots]
+
+    if not np.isclose(weights.sum(), 8760):
+        raise ValueError("Historical heating calibration requires a full year.")
+
+    weights = weights.rename_axis("snapshot").to_xarray()
+
+    bus_country = n.buses.location.map(n.buses.country)
+    bus_country = bus_country.replace("", np.nan).fillna(n.buses.country)
+
+    patterns = {
+        "electricity": r"(?:air|ground) heat pump$|resistive heater$",
+        "gas": r"gas boiler$",
+        "oil": r"oil boiler$",
+        "biomass": r"biomass boiler$",
+    }
+
+    for country, sectors in targets.items():
+        for sector, fuel_targets in sectors.items():
+            sector_links = n.links.carrier.str.startswith(
+                f"{sector} "
+            ) & n.links.bus1.map(bus_country).eq(country)
+
+            for fuel, target in fuel_targets.items():
+                if fuel == "solar thermal":
+                    assets = n.generators.index[
+                        n.generators.carrier.str.startswith(f"{sector} ")
+                        & n.generators.carrier.str.endswith("solar thermal")
+                        & n.generators.bus.map(bus_country).eq(country)
+                    ]
+                    dispatch = n.model["Generator-p"]
+                else:
+                    assets = n.links.index[
+                        sector_links & n.links.carrier.str.contains(patterns[fuel])
+                    ]
+                    dispatch = n.model["Link-p"]
+
+                if assets.empty:
+                    if target > 0:
+                        raise ValueError(
+                            f"Missing heating assets: {country}, {sector}, {fuel}"
+                        )
+                    continue
+
+                energy = (dispatch.loc[snapshots, assets] * weights).sum()
+
+                n.model.add_constraints(
+                    energy == target * 1e6,
+                    name=f"historical_heat_{country}_{sector}_{fuel.replace(' ', '_')}",
+                )
+
+
 def extra_functionality(n, snapshots):
     """
     Collects supplementary constraints which will be passed to
@@ -1589,6 +1648,7 @@ def extra_functionality(n, snapshots):
 
     add_battery_constraints(n)
     add_waste_generation_constraint(n, snapshots)
+    add_historical_heat_fuel_constraints(n, snapshots)
     add_lossy_bidirectional_link_constraints(n)
 
     additionality = snakemake.params.policy_config["hydrogen"]["additionality"]
@@ -1750,7 +1810,11 @@ if __name__ == "__main__":
         solving=snakemake.params.solving,
         log_fn=snakemake.log.solver,
     )
-    n.meta = dict(snakemake.config, **dict(wildcards=dict(snakemake.wildcards)))
+    n.meta = {
+        **n.meta,
+        **snakemake.config,
+        "wildcards": dict(snakemake.wildcards),
+    }
     n.export_to_netcdf(snakemake.output[0])
     logger.info(f"Objective function: {n.objective}")
     logger.info(f"Objective constant: {n.objective_constant}")
