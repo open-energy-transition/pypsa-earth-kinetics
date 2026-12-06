@@ -447,6 +447,9 @@ sector:
 
   # ------------------- Industry options -------------------
   industry_util_factor: 0.7
+  industry_process_emissions:
+    method: national
+    reference_year: 2023
 
   efficiency_heat_oil_to_elec: 0.9
   efficiency_heat_biomass_to_elec: 0.9
