@@ -3,6 +3,7 @@ district_heating,  ,  ,"  "
 -- potential,float,"[0, 1]",Maximum fraction of urban demand which can be supplied by district heating
 -- progress,float/dict,"[0, 1] or {planning_horizons}: [0, 1]",Increase of today's district heating demand to potential maximum district heating share. Progress = 0 means today's district heating share. Progress = 1 means maximum fraction of urban demand is supplied by district heating.
 -- district_heating_loss,float,"[0, 1]",Share increase in district heat demand in urban central due to heat losses.
+-- use_purchased_heat,bool,"{true, false}",Allocate purchased heat to district heating instead of using prescribed district heating shares.
 reduce_space_heat_exogenously,bool,"{true, false}",Influence on space heating demand by a certain factor (applied before losses in district heating).
 reduce_space_heat_exogenously_factor,float/dict,"[0, 1] or {planning_horizons}: [0, 1]","A positive factor can mean renovation or demolition of a building. If the factor is negative, it can mean an increase in floor area, increased thermal comfort, population growth. The default factors are determined by the `Eurocalc Homes and buildings decarbonization scenario <http://tool.european-calculator.eu/app/buildings/building-types-area/?levers=1ddd4444421213bdbbbddd44444ffffff11f411111221111211l212221>`_."
 space_heat_share,float,"[0, 1]",Share of space heating from all heating. Remainder goes to water heating
@@ -12,6 +13,8 @@ tes_tau,  ,  ,"  "
 -- central,days,,The duration of a centralized TES thermal energy is depleted due to standing losses.
 boilers,bool,"{true, false}",Add option for transforming gas into heat using gas boilers.
 oil_boilers,bool,"{true, false}",Add option for transforming oil into heat using boilers.
+biomass_boilers,bool,"{true, false}",Enable decentral biomass boilers.
+enforce_historical_heat_fuel_mix,bool,"{true, false}",Enforce annual heating fuel consumption and direct solar heat targets for historical calibration.
 chp,bool,"{true, false}",Add option for using Combined Heat and Power (CHP).
 micro_chp,bool,"{true, false}",Add option for using gas-fired Combined Heat and Power (CHP) for decentral areas.
 solar_thermal_collector,  ,  ,Solar thermal collector settings for heat sector profiles and network build-out.

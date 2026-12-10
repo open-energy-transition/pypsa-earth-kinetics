@@ -92,6 +92,7 @@ from _helpers import (
     read_csv_nafix,
 )
 from linopy import LinearExpression
+from process_cost_data import get_yearly_currency_exchange_rate
 from pypsa.descriptors import get_switchable_as_dense as get_as_dense
 
 logger = create_logger(__name__)
@@ -146,6 +147,23 @@ def prepare_network(n, solve_opts, config):
         n.line_volume_limit_dual = n.global_constraints.at["lv_limit", "mu"]
 
     if solve_opts.get("load_shedding"):
+        costs_config = config["costs"]
+        output_currency = costs_config["output_currency"]
+        exchange_rate = 1.0
+        if output_currency != "EUR":
+            exchange_rate = get_yearly_currency_exchange_rate(
+                "EUR",
+                output_currency,
+                default_exchange_rate=costs_config.get("default_exchange_rate"),
+                future_exchange_rate_strategy=costs_config.get(
+                    "future_exchange_rate_strategy", "reference"
+                ),
+                custom_future_exchange_rate=costs_config.get(
+                    "custom_future_exchange_rate"
+                ),
+            )
+        # Convert EUR/kWh to model currency/MWh.
+        shedding_cost = solve_opts["load_shedding"] * 1000 * exchange_rate
         required_p_nom = get_load_shedding_capacity(n, safety_margin=1.2)
         n.add("Carrier", "load shedding", color="#dd2e23", nice_name="Load shedding")
         n.add(
@@ -155,7 +173,7 @@ def prepare_network(n, solve_opts, config):
             bus=n.buses.index,
             carrier="load shedding",
             sign=1,
-            marginal_cost=solve_opts.get("load_shedding") * 1000,  # convert to Eur/MWh
+            marginal_cost=shedding_cost,
             p_nom=required_p_nom.reindex(n.buses.index, fill_value=0.5e6),
         )
 
@@ -178,7 +196,7 @@ def prepare_network(n, solve_opts, config):
         n.set_snapshots(n.snapshots[:nhours])
         n.snapshot_weightings[:] = 8760.0 / nhours
 
-    if snakemake.config["foresight"] == "myopic":
+    if config["foresight"] == "myopic":
         add_land_use_constraint(n)
 
     return n
@@ -1455,6 +1473,152 @@ def add_lossy_bidirectional_link_constraints(n: pypsa.Network) -> None:
     )
 
 
+def add_waste_generation_constraint(n, snapshots):
+    """Apply country-specific waste supply limits and generation targets."""
+    from _helpers import waste_country_value
+
+    config = n.config
+    waste = config["sector"].get("waste", {})
+    countries = config["countries"]
+
+    year = getattr(snakemake.wildcards, "planning_horizons", None)
+    if year is None:
+        horizons = config["scenario"].get("planning_horizons", [])
+        if len(horizons) == 1:
+            year = horizons[0]
+    year = int(year) if year is not None else None
+
+    weights = n.snapshot_weightings.generators.loc[snapshots]
+    n_years = weights.sum() / 8760
+    weights = weights.rename_axis("snapshot").to_xarray()
+
+    # Supply generators on waste buses are not electricity generators.
+    generators = n.generators.loc[
+        n.generators.carrier.eq("waste")
+        & n.generators.bus.map(n.buses.carrier)
+        .str.lower()
+        .isin(["ac", "dc", "low voltage"])
+    ]
+    links = n.links.loc[n.links.carrier.eq("waste")]
+
+    for country in countries:
+        target = waste_country_value(
+            waste.get("min_electricity_generation_twh"),
+            country,
+            countries,
+            year,
+            required=False,
+        )
+
+        gens = generators.index[generators.bus.map(n.buses.country).eq(country)]
+        power_links = links.index[links.bus0.map(n.buses.country).eq(country)]
+
+        if not gens.empty and not power_links.empty:
+            raise ValueError(f"Mixed waste power representations in {country}.")
+
+        if not gens.empty:
+            dispatch = n.model["Generator-p"]
+            efficiency = n.generators.loc[gens, "efficiency"]
+            if not efficiency.gt(0).all():
+                raise ValueError("Waste generator efficiencies must be positive.")
+
+            efficiency = efficiency.rename_axis(dispatch.dims[-1]).to_xarray()
+            output = dispatch.loc[snapshots, gens] * weights
+            generation = output.sum()
+            fuel = (output / efficiency).sum()
+
+            potential = waste_country_value(
+                waste.get("potential"),
+                country,
+                countries,
+                year,
+            )
+            n.model.add_constraints(
+                fuel <= potential * 1e6 * n_years,
+                name=f"waste_supply_limit_{country}",
+            )
+
+        elif not power_links.empty:
+            dispatch = n.model["Link-p"]
+            efficiency = n.links.loc[power_links, "efficiency"]
+            efficiency = efficiency.rename_axis(dispatch.dims[-1]).to_xarray()
+            generation = (
+                dispatch.loc[snapshots, power_links] * efficiency * weights
+            ).sum()
+
+        else:
+            if target is not None and target > 0:
+                raise ValueError(
+                    f"Waste generation target without plants in {country}."
+                )
+            continue
+
+        if target is not None:
+            n.model.add_constraints(
+                generation >= target * 1e6 * n_years,
+                name=f"waste_minimum_generation_{country}",
+            )
+
+
+def add_historical_heat_fuel_constraints(n, snapshots):
+    """Preserve historical heating fuel consumption and direct solar heat."""
+    targets = n.meta.get("historical_heat_fuel_targets", {})
+
+    if not targets:
+        return
+
+    weights = n.snapshot_weightings.generators.loc[snapshots]
+
+    if not np.isclose(weights.sum(), 8760):
+        raise ValueError("Historical heating calibration requires a full year.")
+
+    weights = weights.rename_axis("snapshot").to_xarray()
+
+    bus_country = n.buses.location.map(n.buses.country)
+    bus_country = bus_country.replace("", np.nan).fillna(n.buses.country)
+
+    patterns = {
+        "electricity": r"(?:air|ground) heat pump$|resistive heater$",
+        "gas": r"gas boiler$",
+        "oil": r"oil boiler$",
+        "biomass": r"biomass boiler$",
+    }
+
+    for country, sectors in targets.items():
+        for sector, fuel_targets in sectors.items():
+            sector_links = n.links.carrier.str.startswith(
+                f"{sector} "
+            ) & n.links.bus1.map(bus_country).eq(country)
+
+            for fuel, target in fuel_targets.items():
+                if fuel == "solar thermal":
+                    assets = n.generators.index[
+                        n.generators.carrier.str.startswith(f"{sector} ")
+                        & n.generators.carrier.str.endswith("solar thermal")
+                        & n.generators.bus.map(bus_country).eq(country)
+                    ]
+                    dispatch = n.model["Generator-p"]
+                else:
+                    assets = n.links.index[
+                        sector_links & n.links.carrier.str.contains(patterns[fuel])
+                    ]
+                    dispatch = n.model["Link-p"]
+
+                if assets.empty:
+                    if target > 0:
+                        raise ValueError(
+                            f"Missing heating assets: {country}, {sector}, {fuel}"
+                        )
+                    continue
+
+                energy = (dispatch.loc[snapshots, assets] * weights).sum()
+
+                n.model.add_constraints(
+                    energy == target * 1e6,
+                    name=f"historical_heat_{country}_{sector}_{fuel.replace(' ', '_')}",
+                )
+
+
 def extra_functionality(n, snapshots):
     """
     Collects supplementary constraints which will be passed to
@@ -1483,6 +1647,8 @@ def extra_functionality(n, snapshots):
             add_EQ_constraints(n, o)
 
     add_battery_constraints(n)
+    add_waste_generation_constraint(n, snapshots)
+    add_historical_heat_fuel_constraints(n, snapshots)
     add_lossy_bidirectional_link_constraints(n)
 
     additionality = snakemake.params.policy_config["hydrogen"]["additionality"]
@@ -1636,7 +1802,7 @@ if __name__ == "__main__":
     else:
         n_ref = None
 
-    n = prepare_network(n, solve_opts, config=solve_opts)
+    n = prepare_network(n, solve_opts, config=snakemake.config)
 
     n = solve_network(
         n,
@@ -1644,7 +1810,11 @@ if __name__ == "__main__":
         solving=snakemake.params.solving,
         log_fn=snakemake.log.solver,
     )
-    n.meta = dict(snakemake.config, **dict(wildcards=dict(snakemake.wildcards)))
+    n.meta = {
+        **n.meta,
+        **snakemake.config,
+        "wildcards": dict(snakemake.wildcards),
+    }
     n.export_to_netcdf(snakemake.output[0])
     logger.info(f"Objective function: {n.objective}")
     logger.info(f"Objective constant: {n.objective_constant}")

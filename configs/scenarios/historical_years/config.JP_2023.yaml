@@ -59,15 +59,14 @@ load_options:
 
 # ------------------- Electricity grid -------------------
 
-  # ----------------- Electricity generation -------------------
-  extendable_carriers:
-    Generator: [] # Remove 'offwind-ac' and 'offwind-dc' for landlocked countries (e.g., Jordan, Austria, Switzerland)
-    StorageUnit: [] # battery, H2, li-ion, vanadium, lfp, lair, pair, iron-air and more
-    Store: [] # li-ion, vanadium, lfp, lair, pair, iron-air and more
-    # See all available options for Store and StorageUnit in https://pypsa-earth.readthedocs.io/en/latest/user-guide/configuration/#storage-technologies
-    Link: [] # H2 pipeline
+clustering:
+  simplify_network:
+    p_threshold_drop_isolated: false
+    p_threshold_merge_isolated: false
+    s_threshold_fetch_isolated: 0.005
 
 electricity:
+  conventional_carriers: [nuclear, oil, OCGT, CCGT, coal, lignite, geothermal, biomass, waste]
   # ----------------- Existing powerplants -------------------
   powerplants_filter: (DateOut >= 2023 or DateOut != DateOut) and (DateIn <= 2023 or DateIn != DateIn)
   custom_powerplants:
@@ -81,6 +80,14 @@ electricity:
   #   filepaths:
   #   - data/custom_powerplants_US.csv
   #   method: merge
+
+  # ----------------- Electricity generation -------------------
+  extendable_carriers:
+    Generator: [] # Remove 'offwind-ac' and 'offwind-dc' for landlocked countries (e.g., Jordan, Austria, Switzerland)
+    StorageUnit: [] # battery, H2, li-ion, vanadium, lfp, lair, pair, iron-air and more
+    Store: [] # li-ion, vanadium, lfp, lair, pair, iron-air and more
+    # See all available options for Store and StorageUnit in https://pypsa-earth.readthedocs.io/en/latest/user-guide/configuration/#storage-technologies
+    Link: [] # H2 pipeline
 
   # ----------------- Grid topology -------------------
   base_voltage: 380.
@@ -173,8 +180,10 @@ co2:
 # ------------------- Sector-coupled demand data -------------------
 demand_data:
   scenario: "AB" # single demand-scenario label (formerly the {demand} wildcard; not a list)
-  update_data: true # if true, the workflow downloads the energy balances data saved in data/demand/unsd/data again. Turn on for the first run.
-  base_year: 2019
+  update_data: true # Refresh UNSD data when retrieval runs. If false, reuse existing cached data.
+  unsd_source: "sdmx" # Options: "legacy", "sdmx".
+  unsd_max_year_gap: 0 # Require exact base-year observations.
+  base_year: 2023
   other_industries: false # Whether or not to include industries that are not specified. some countries have has exaggerated numbers, check carefully.
   aluminium_year: 2019 # Year of the aluminium demand data specified in `data/AL_production.csv`
 
@@ -285,6 +294,7 @@ sector:
 
   # ------------------- Heat sector -------------------
   district_heating:
+    use_purchased_heat: true
     potential: 0.3 #maximum fraction of urban demand which can be supplied by district heating
     #increase of today's district heating demand to potential maximum district heating share
     #progress = 0 means today's district heating share, progress=-1 means maximum fraction of urban demand is supplied by district heating
@@ -315,7 +325,9 @@ sector:
     decentral: 3
     central: 180
   boilers: true
-  oil_boilers: false
+  oil_boilers: true
+  enforce_historical_heat_fuel_mix: true
+  biomass_boilers: true
   chp: false
   micro_chp: false
 
@@ -351,17 +363,45 @@ sector:
   transport_fuel_cell_efficiency: 0.5
   transport_internal_combustion_efficiency: 0.3
 
-  land_transport_fuel_cell_share: # 1 means all FCEVs HERE
-    AB_2023: 0.0
-  land_transport_electric_share: # 1 means all EVs  # This leads to problems when non-zero HERE
-    AB_2023: 0.0
+  # Japan road transport electrification parameters
+  #
+  # Electrification shares: BEV: 228977; PHEV: 207578; FCEV: 7310 (stock at 31 March 2023)
+  # NeV, EV Ownership Statistics FY2022, 2023, https://www.cev-pc.or.jp/tokei/hoyuudaisu.html (Accessed 24 Nov 2026)
+  #
+  # Total road vehicle stock: 78394000
+  # The Japan Automobile Tyre Manufacturers Association (JATMA), Tyre Industry of Japan (Table 14. Automobile registrations and sales of replacement tyres in 2023), 2023, https://www.jatma.or.jp/docs/publications/tyre_industry_2024.pdf (Accessed 24 Nov 2026)
+  #
+  # PHEV electric-driving utility factor: Utility factor: 0.50
+  # Mizuho, Commissioned research project for demonstration and support initiatives related to CASE (Connected, Autonomous, Shared, Electric) vehicles, including unmanned autonomous driving FY2022 report, 2023, https://www.meti.go.jp/meti_lib/report/2022FY/000302.pdf (Accessed 24 Nov 2026)
+  #
+  # Share calculation:
+  # Electric share = (BEV stock + PHEV stock * PHEV electric-driving utility factor) / Total road vehicle stock
+  #                = (228977 + 207578 * 0.50) / 78394000 = 0.004245
+  # Fuel-cell share = FCEV stock / total road vehicle stock
+  #                 = 7310 / 78394000 = 0.000093
+  #
+  land_transport_fuel_cell_share:  # 1 means all FCEVs HERE
+    AB_2023: 9.300e-05
+  land_transport_electric_share:  # 1 means all EVs  # This leads to problems when non-zero HERE
+    AB_2023: 4.245e-3
 
   # ------------------- Biomass sector -------------------
-  biomass_transport: true # biomass transport between nodes
+  biomass_transport: false # biomass transport between nodes
   biomass_transport_default_cost: 0.1 #EUR/km/MWh
-  solid_biomass_potential: 40 # TWh/a, Potential of whole modelled area
-  biogas_potential: 0.5 # TWh/a, Potential of whole modelled area
+  solid_biomass_potential: 120.73 # TWh/a, Potential of whole modelled area
+  biogas_potential: 0.042 # TWh/a, Potential of whole modelled area
 
+
+
+  waste:
+    potential:
+      JP: 68.02635166666667
+    fuel_cost: 0
+    co2_intensity: 0.4500639826149414
+    final_co2_intensity: 0.5148
+    min_electricity_generation_twh:
+      JP:
+        2023: 3.99
 
   # ------------------- Electricity distribution grid -------------------
   electricity_distribution_grid: true # adds low voltage buses and shifts AC loads, BEVs, heat pumps, and resistive heaters, micro CHPs to low voltage buses if technologies are present
@@ -416,6 +456,9 @@ sector:
 
   # ------------------- Industry options -------------------
   industry_util_factor: 0.7
+  industry_process_emissions:
+    method: national
+    reference_year: 2023
 
   efficiency_heat_oil_to_elec: 0.9
   efficiency_heat_biomass_to_elec: 0.9
@@ -430,7 +473,11 @@ sector:
     coal: coal
     lignite: lignite
     biomass: biomass
+    waste: waste
   keep_existing_capacities: true
+
+  extendable_carriers:
+    Link: []
 
   marginal_cost_storage: 0
 
@@ -443,3 +490,19 @@ solving:
   solver:
     name: gurobi
     options: gurobi-default
+
+# ------------------- Hydrogen export -------------------
+export:
+  endogenous: false
+  h2export: 0 # TWh/a
+
+osm:
+  clean_osm_data:
+    threshold_voltage: 100000
+
+lines:
+  use_country_specific_types: true
+  s_max_pu: 0.7
+
+base_network:
+  link_overrides: data/jp_hvdc_overrides.csv

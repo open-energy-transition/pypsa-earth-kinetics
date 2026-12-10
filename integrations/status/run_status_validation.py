@@ -43,7 +43,8 @@ network_path = Path(snakemake.input.network).resolve()
 validation_result = Path(snakemake.output.validation_result).resolve()
 log_path = Path(snakemake.log[0]).resolve()
 
-year = int(snakemake.params.year)
+model_year = int(snakemake.params.model_year)
+reference_year = int(snakemake.params.reference_year)
 validation_name = str(snakemake.params.validation_name)
 countries = list(snakemake.params.countries)
 
@@ -93,7 +94,9 @@ validation_config = status_config["network_validation"]
 validation_config["name"] = validation_name
 validation_config["network_path"] = str(network_path)
 validation_config["countries"] = countries
-validation_config["year"] = [year]
+validation_config["year"] = [reference_year]
+validation_config["model_year"] = model_year
+validation_config["reference_year"] = reference_year
 
 status_config["plot_osm_grid_network"]["grid_path"] = str(osm_grid_path)
 
@@ -138,7 +141,7 @@ try:
                 "--configfile",
                 str(temporary_config),
                 "--rerun-incomplete",
-                "visualize_data",
+                getattr(snakemake.params, "status_target", "visualize_data"),
             ],
             cwd=status_repository,
             log_path=log_path,

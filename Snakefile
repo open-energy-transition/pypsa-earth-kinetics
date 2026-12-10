@@ -23,6 +23,7 @@ from _helpers import (
     migrate_config,
     update_cutout_config,
 )
+from download_unsd_sdmx import country_to_unsd_area
 from build_demand_profiles import get_load_paths_gegis
 from retrieve_databundle_light import (
     datafiles_retrivedatabundle,
@@ -448,6 +449,11 @@ rule base_network:
         country_shapes="resources/" + RDIR + "shapes/country_shapes.geojson",
         offshore_shapes="resources/" + RDIR + "shapes/offshore_shapes.geojson",
         custom_line_types="data/custom_line_types.csv",
+        link_overrides=lambda wildcards: (
+            [config["base_network"]["link_overrides"]]
+            if config["base_network"].get("link_overrides")
+            else []
+        ),
     output:
         "networks/" + RDIR + "base.nc",
     log:
@@ -792,6 +798,7 @@ rule build_powerplants:
 
 rule add_electricity:
     params:
+        waste=config["sector"].get("waste", {}),
         countries=config["countries"],
         output_currency=config["costs"]["output_currency"],
         fill_values=config["costs"]["fill_values"],
@@ -1028,7 +1035,12 @@ rule add_extra_components:
         "scripts/add_extra_components.py"
 
 
-if config["co2"]["automatic_emission"]["enable"]:
+USE_EDGAR_INDUSTRY = (
+    config["sector"]["industry_process_emissions"]["method"] == "edgar"
+    and not config["custom_data"]["industry_demand"]
+)
+
+if config["co2"]["automatic_emission"]["enable"] or USE_EDGAR_INDUSTRY:
 
     rule retrieve_emissions:
         input:
@@ -1120,6 +1132,7 @@ if config["monte_carlo"]["options"].get("add_to_snakefile", False) == False:
 
     rule solve_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -1188,6 +1201,7 @@ if config["monte_carlo"]["options"].get("add_to_snakefile", False) == True:
 
     rule solve_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -1702,18 +1716,78 @@ rule prepare_heat_data:
         "scripts/prepare_heat_data.py"
 
 
+UNSD_SOURCE = config["demand_data"].get("unsd_source", "legacy")
+UNSD_MAX_YEAR_GAP = config["demand_data"].get("unsd_max_year_gap", 0)
+UNSD_SDMX_DIR = "data/demand/unsd/sdmx"
+
+if UNSD_SOURCE not in ("legacy", "sdmx"):
+    raise ValueError(f"Unsupported UNSD source: {UNSD_SOURCE}")
+
+UNSD_SDMX = UNSD_SOURCE == "sdmx"
+
+UNSD_STRUCTURE = UNSD_SDMX_DIR + "/structure.xml" if UNSD_SDMX else []
+
+UNSD_COUNTRY_FILES = (
+    expand(
+        UNSD_SDMX_DIR + "/{unsd_area}.csv",
+        unsd_area=sorted({country_to_unsd_area(c) for c in config["countries"]}),
+    )
+    if UNSD_SDMX
+    else []
+)
+
+UNSD_REFRESH = "--refresh" if config["demand_data"]["update_data"] else ""
+
+
+rule retrieve_unsd_sdmx_structure:
+    input:
+        downloader="scripts/download_unsd_sdmx.py",
+    output:
+        UNSD_SDMX_DIR + "/structure.xml",
+    params:
+        directory=UNSD_SDMX_DIR,
+        refresh=UNSD_REFRESH,
+    shell:
+        "python {input.downloader:q} --structure-only "
+        "--output-dir {params.directory:q} {params.refresh}"
+
+
+rule retrieve_unsd_sdmx_country:
+    input:
+        downloader="scripts/download_unsd_sdmx.py",
+    output:
+        UNSD_SDMX_DIR + "/{unsd_area}.csv",
+    wildcard_constraints:
+        unsd_area=r"[0-9]{3}",
+    params:
+        directory=UNSD_SDMX_DIR,
+        refresh=UNSD_REFRESH,
+    shell:
+        "python {input.downloader:q} --country-code {wildcards.unsd_area} "
+        "--output-dir {params.directory:q} {params.refresh}"
+
+
 rule build_base_energy_totals:
     params:
+        unsd_source=UNSD_SOURCE,
+        unsd_max_year_gap=UNSD_MAX_YEAR_GAP,
         space_heat_share=config["sector"]["space_heat_share"],
         update_data=config["demand_data"]["update_data"],
         base_year=config["demand_data"]["base_year"],
         countries=config["countries"],
         shift_coal_to_elec=config["sector"]["coal"]["shift_to_elec"],
     input:
-        unsd_paths="data/demand/unsd/paths/Energy_Statistics_Database.xlsx",
+        unsd_sdmx_structure=UNSD_STRUCTURE,
+        unsd_sdmx_data=UNSD_COUNTRY_FILES,
+        unsd_helpers="scripts/unsd.py",
+        unsd_paths=(
+            []
+            if UNSD_SDMX
+            else "data/demand/unsd/paths/Energy_Statistics_Database.xlsx"
+        ),
     output:
         energy_totals_base="resources/" + SECDIR + "energy_totals_base.csv",
-        unsd_export_path=directory("data/demand/unsd/data/"),
+        unsd_export_path=[] if UNSD_SDMX else directory("data/demand/unsd/data/"),
     script:
         "scripts/build_base_energy_totals.py"
 
@@ -1730,6 +1804,7 @@ rule prepare_energy_totals:
         growth_factors_cagr="data/demand/growth_factors_cagr.csv",
         district_heating="data/demand/district_heating.csv",
         fuel_shares="data/demand/fuel_shares.csv",
+        heat_end_use_shares="data/demand/heat_end_use_shares.csv",
     output:
         energy_totals="resources/" + SECDIR + "energy_totals_{planning_horizons}.csv",
     script:
@@ -1978,6 +2053,7 @@ if config["foresight"] == "overnight":
 
     rule solve_sector_network:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             augmented_line_connection=config["augmented_line_connection"],
             policy_config=config["policy_config"],
@@ -2228,14 +2304,19 @@ rule build_industrial_distribution_key:  #default data
 
 rule build_base_industry_totals:  #default data
     params:
+        unsd_source=UNSD_SOURCE,
+        unsd_max_year_gap=UNSD_MAX_YEAR_GAP,
         base_year=config["demand_data"]["base_year"],
         countries=config["countries"],
         other_industries=config["demand_data"]["other_industries"],
         demand_scenario=config["demand_data"]["scenario"],
     input:
+        unsd_sdmx_structure=UNSD_STRUCTURE,
+        unsd_sdmx_data=UNSD_COUNTRY_FILES,
+        unsd_helpers="scripts/unsd.py",
         #os.path.dirname(snakemake.input["transactions_path"]) + "/demand/unsd/data/"
         #industrial_production_per_country="data/industrial_production_per_country.csv",
-        unsd_export_path="data/demand/unsd/data/",
+        unsd_export_path=[] if UNSD_SDMX else "data/demand/unsd/data/",
         energy_totals_base="resources/" + SECDIR + "energy_totals_base.csv",
         transactions_path="data/unsd_transactions.csv",
     output:
@@ -2251,6 +2332,21 @@ rule build_base_industry_totals:  #default data
         "scripts/build_base_industry_totals.py"
 
 
+if USE_EDGAR_INDUSTRY:
+
+    rule build_industry_process_emissions:
+        input:
+            edgar=rules.retrieve_emissions.output.edgar_xlsx,
+        output:
+            emissions="resources/" + SECDIR + "demand/industry_process_emissions.csv",
+        params:
+            reference_year=config["sector"]["industry_process_emissions"][
+                "reference_year"
+            ],
+        script:
+            "scripts/build_industry_process_emissions.py"
+
+
 rule build_industry_demand:  #default data
     params:
         countries=config["countries"],
@@ -2258,12 +2354,45 @@ rule build_industry_demand:  #default data
         demand_scenario=config["demand_data"]["scenario"],
         base_year=config["demand_data"]["base_year"],
         industry_util_factor=config["sector"]["industry_util_factor"],
+        process_emissions_method=config["sector"]["industry_process_emissions"][
+            "method"
+        ],
+        process_emissions_year=config["sector"]["industry_process_emissions"][
+            "reference_year"
+        ],
         aluminium_year=config["demand_data"]["aluminium_year"],
         ammonia_enable=config["sector"]["ammonia"]["enable"],
         ammonia_gas_mwh_per_t=config["sector"]["ammonia"]["gas_MWh_per_tNH3"],
         ammonia_elec_mwh_per_t=config["sector"]["ammonia"]["elec_MWh_per_tNH3"],
         ammonia_year=config["sector"]["ammonia"]["production_year"],
     input:
+        **branch(
+            config["sector"]["ammonia"]["enable"]
+            and config["sector"]["industry_process_emissions"]["method"] != "legacy"
+            and not config["custom_data"]["industry_demand"],
+            {
+                "ammonia_reconciliation": config["sector"]["ammonia"][
+                    "reconciliation_file"
+                ],
+            },
+        ),
+        **branch(
+            USE_EDGAR_INDUSTRY,
+            {
+                "process_emissions": "resources/"
+                + SECDIR
+                + "demand/industry_process_emissions.csv"
+            },
+        ),
+        **branch(
+            config["sector"]["industry_process_emissions"]["method"] == "national"
+            and not config["custom_data"]["industry_demand"],
+            {
+                "national_inventory": config["sector"]["industry_process_emissions"][
+                    "national_inventory"
+                ],
+            },
+        ),
         industrial_distribution_key="resources/"
         + SECDIR
         + "demand/industrial_distribution_key_elec_s{simpl}_{clusters}_{planning_horizons}.csv",
@@ -2435,7 +2564,9 @@ if config["foresight"] == "myopic":
         }
 
     def solved_previous_horizon(w):
-        planning_horizons = config["scenario"]["planning_horizons"]
+        planning_horizons = [
+            int(year) for year in config["scenario"]["planning_horizons"]
+        ]
         i = planning_horizons.index(int(w.planning_horizons))
         planning_horizon_p = str(planning_horizons[i - 1])
         return (
@@ -2492,6 +2623,7 @@ if config["foresight"] == "myopic":
 
     rule solve_network_myopic:
         params:
+            waste=config["sector"].get("waste", {}),
             solving=config["solving"],
             foresight=config["foresight"],
             planning_horizons=config["scenario"]["planning_horizons"],
