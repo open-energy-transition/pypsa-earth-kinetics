@@ -89,7 +89,7 @@ https://www.nies.go.jp/gio/en/copyright/index.html
 - Japanese inventory data refer to fiscal years.
 - Ammonia reconciliation has been tested with synthetic data only.
 - EDGAR 2026 workbook compatibility remains to be verified.
-- Preprocessing tests passed; solved-network validation is pending.
+- Preprocessing and solved-network validation completed for Japan 2023 and 2030.
 
 ## Reproducing the Japan inventory
 
@@ -97,25 +97,12 @@ Download the original NIES 2025 workbook:
 
 https://www.nies.go.jp/gio/en/archive/ghgdata/ua88o20000099t0j-att/L5-7gas_2025_gioweb_1.0.xlsx
 
-Generate the standardized input:
+Generate the standardized input before running the Japan scenarios:
 
-```bash
-python scripts/extract_japan_process_emissions.py \
-    /path/to/japan_inventory.xlsx \
-    data/demand/national_process_emissions.csv
-
-## Reproducing the Japan inventory
-
-Download the original NIES 2025 workbook:
-
-https://www.nies.go.jp/gio/en/archive/ghgdata/ua88o20000099t0j-att/L5-7gas_2025_gioweb_1.0.xlsx
-
-Generate the standardized input:
-
-    python scripts/extract_japan_process_emissions.py \
-        /path/to/japan_inventory.xlsx \
-        data/demand/national_process_emissions.csv
+    python scripts/extract_japan_process_emissions.py /path/to/japan_inventory.xlsx data/demand/national_process_emissions.csv
 
 The generated CSV is not distributed with the repository.
+Its reproducibility has been verified against the original workbook.
+
 Metal industry disaggregation follows Table 4-41 of the
 2025 National Greenhouse Gas Inventory Document of Japan.
