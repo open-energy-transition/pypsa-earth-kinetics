@@ -194,7 +194,7 @@ Inputs
 
 - ``resources/{RDIR}/solar_rooftop/solar_rooftop_layout_elec_s{simpl}_{clusters}_{country}.csv``: Solar rooftop layout per country if enabled.
 
-- ``networks/{RDIR}/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}.nc``: PyPSA network file for electricity sector.
+- ``networks/{RDIR}/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}.nc``: PyPSA network file for electricity sector.
 
 - ``resources/{RDIR}/costs_{planning_horizons}_sec.csv``: Cost parameters for sector technologies.
 
@@ -256,11 +256,10 @@ from _helpers import (
     locate_bus,
     mock_snakemake,
     read_csv_nafix,
-    safe_divide,
     sanitize_carriers,
     sanitize_locations,
 )
-from prepare_network import add_co2limit
+from prepare_network import _weighted_resample, add_co2limit
 
 logger = logging.getLogger(__name__)
 
@@ -2613,13 +2612,13 @@ Missing data:
 """
 
 
-def align_transport_profile(
+def align_temporal_profile(
     profile: pd.DataFrame,
     snapshots: pd.Index,
     aggregation: str,
 ) -> pd.DataFrame:
     """
-    Align a transport profile to the network snapshots.
+    Align a temporal profile to the network snapshots.
 
     Profiles at a finer regular resolution are aggregated before being
     reindexed. Mismatched irregular snapshots raise an error instead of being
@@ -2631,7 +2630,7 @@ def align_transport_profile(
     if not isinstance(profile.index, pd.DatetimeIndex) or not isinstance(
         snapshots, pd.DatetimeIndex
     ):
-        raise ValueError("Cannot align transport profiles with non-datetime snapshots.")
+        raise ValueError("Cannot align temporal profiles with non-datetime snapshots.")
 
     target_frequency = snapshots.freqstr
 
@@ -2641,23 +2640,28 @@ def align_transport_profile(
     if target_frequency is None:
         raise ValueError(
             "Cannot infer the network snapshot frequency required "
-            "to align transport profiles."
+            "to align temporal profiles."
         )
 
-    resampler = profile.resample(target_frequency)
+    resampler = profile.resample(
+        target_frequency,
+        origin=snapshots[0],
+        label="left",
+        closed="left",
+    )
 
     if aggregation == "mean":
         aligned = resampler.mean()
     elif aggregation == "max":
         aligned = resampler.max()
     else:
-        raise ValueError(f"Unsupported transport-profile aggregation: {aggregation}")
+        raise ValueError(f"Unsupported temporal-profile aggregation: {aggregation}")
 
     missing_snapshots = snapshots.difference(aligned.index)
 
     if not missing_snapshots.empty:
         raise ValueError(
-            "Transport profiles do not cover all network snapshots. "
+            "Temporal profiles do not cover all network snapshots. "
             f"Missing: {missing_snapshots.tolist()}"
         )
 
@@ -2714,19 +2718,19 @@ def add_land_transport(
         parse_dates=True,
     )
 
-    transport = align_transport_profile(
+    transport = align_temporal_profile(
         transport,
         n.snapshots,
         aggregation="mean",
     )
 
-    avail_profile = align_transport_profile(
+    avail_profile = align_temporal_profile(
         avail_profile,
         n.snapshots,
         aggregation="mean",
     )
 
-    dsm_profile = align_transport_profile(
+    dsm_profile = align_temporal_profile(
         dsm_profile,
         n.snapshots,
         aggregation="max",
@@ -3017,6 +3021,12 @@ def add_heat(
     )  # only needed with heat dep. hp cop allowed from config
     # TODO add option heat_dep_hp_cop to the config
 
+    # Aggregate heat profiles to the network resolution.
+    heat_demand = align_temporal_profile(heat_demand, n.snapshots, "mean")
+    solar_thermal = align_temporal_profile(solar_thermal, n.snapshots, "mean")
+    gshp_cop = align_temporal_profile(gshp_cop, n.snapshots, "mean")
+    ashp_cop = align_temporal_profile(ashp_cop, n.snapshots, "mean")
+
     # Share of district heating at each node
     district_heat_share = read_csv_nafix(district_heat_share_fn, index_col=0)
     # TODO options?
@@ -3084,23 +3094,44 @@ def add_heat(
                 )
 
         if name == "urban central":
-            heat_load = (
-                heat_demand.T.groupby(level=1)
+            central_loads = {
+                sector: heat_demand[[f"{sector} water", f"{sector} space"]]
+                .T.groupby(level=1)
                 .sum()
                 .T[h_nodes[name]]
-                .multiply(
-                    factor * (1 + options["district_heating"]["district_heating_loss"])
-                )
-            )
+                .multiply(factor)
+                for sector in sectors
+            }
 
-        n.add(
-            "Load",
-            h_nodes[name],
-            suffix=f" {name} heat",
-            bus=h_nodes[name] + f" {name} heat",
-            carrier=name + " heat",
-            p_set=heat_load.loc[n.snapshots],
-        )
+            central_loads["distribution losses"] = (
+                central_loads["residential"] + central_loads["services"]
+            ) * options["district_heating"]["district_heating_loss"]
+
+            for sector, demand in central_loads.items():
+                carrier = (
+                    "urban central heat distribution losses"
+                    if sector == "distribution losses"
+                    else f"{sector} urban central heat"
+                )
+
+                n.add("Carrier", carrier)
+                n.add(
+                    "Load",
+                    h_nodes[name],
+                    suffix=f" {carrier}",
+                    bus=h_nodes[name] + " urban central heat",
+                    carrier=carrier,
+                    p_set=demand.loc[n.snapshots],
+                )
+        else:
+            n.add(
+                "Load",
+                h_nodes[name],
+                suffix=f" {name} heat",
+                bus=h_nodes[name] + f" {name} heat",
+                carrier=name + " heat",
+                p_set=heat_load.loc[n.snapshots],
+            )
 
         ## Add heat pumps
 
@@ -3339,13 +3370,6 @@ def add_heat(
             micro_chp = h_nodes[name] + f" {name} micro gas CHP"
             n.links.loc[micro_chp, "sector"] = micro_chp_sector
             n.links.loc[micro_chp, "subsector"] = ""
-
-
-def _weighted_resample(df, weights, offset):
-    """Resample a time series using snapshot durations as weights."""
-    weighted_sum = df.multiply(weights, axis=0).resample(offset).sum()
-    valid_weights = df.notna().multiply(weights, axis=0).resample(offset).sum()
-    return weighted_sum.divide(valid_weights.where(valid_weights != 0))
 
 
 def average_every_nhours(n: pypsa.Network, offset: str) -> pypsa.Network:
@@ -3684,7 +3708,7 @@ def add_residential(
         .dropna(axis=1)
         .columns
     )
-    heat_shape_raw = normalize_by_country(n.loads_t.p_set[heat_ind])
+    heat_shape_raw = normalize_by_country(n.loads_t.p_set[heat_ind]).fillna(0.0)
     heat_shape = heat_shape_raw.rename(
         columns=n.loads.bus.map(n.buses.location), level=1
     )
@@ -3697,7 +3721,9 @@ def add_residential(
         - energy_totals["residential heat oil"]
         - energy_totals["residential heat gas"],
         level=0,
-    ).droplevel(level=0, axis=1).div(temporal_resolution, axis=0)
+    ).droplevel(level=0, axis=1).div(temporal_resolution, axis=0).reindex(
+        columns=heat_ind
+    )
 
     heat_oil_demand = p_set_from_scaling(
         "residential heat oil", heat_shape, energy_totals, temporal_resolution
@@ -3787,25 +3813,27 @@ def add_residential(
         sector="residential",
     )
 
-    for country in countries:
-        rem_heat_demand = (
-            energy_totals.loc[country, "total residential space"]
-            + energy_totals.loc[country, "total residential water"]
-            - energy_totals.loc[country, "residential heat biomass"]
-            - energy_totals.loc[country, "residential heat oil"]
-            - energy_totals.loc[country, "residential heat gas"]
-        )
+    # Recalculate district heating losses after residential demand scaling.
+    loss_ind = n.loads.index[
+        n.loads.carrier == "urban central heat distribution losses"
+    ]
 
-        heat_buses = (n.loads_t.p_set.filter(regex="heat").filter(like=country)).columns
-
-        safe_division = safe_divide(
-            n.loads_t.p_set.filter(like=country)[heat_buses],
-            n.loads_t.p_set.filter(like=country)[heat_buses].sum().sum(),
+    if len(loss_ind):
+        central_ind = n.loads.index[
+            n.loads.carrier.isin(
+                ["residential urban central heat", "services urban central heat"]
+            )
+        ]
+        central_demand = (
+            n.loads_t.p_set[central_ind]
+            .T.groupby(n.loads.loc[central_ind, "bus"])
+            .sum()
+            .T
         )
-        n.loads_t.p_set.loc[:, heat_buses] = np.where(
-            safe_division.notna(),
-            (safe_division * rem_heat_demand * 1e6).div(temporal_resolution, axis=0),
-            0.0,
+        loss_buses = n.loads.loc[loss_ind, "bus"]
+        n.loads_t.p_set[loss_ind] = (
+            central_demand.reindex(columns=loss_buses).set_axis(loss_ind, axis=1)
+            * options["district_heating"]["district_heating_loss"]
         )
 
     # Revise residential electricity demand
@@ -4301,7 +4329,7 @@ if __name__ == "__main__":
             planning_horizons="2030",
             sopts="144h",
             discountrate=0.071,
-            configfile="test/config.sector.yaml",
+            configfiles="test/config.sector.yaml",
         )
 
     # Load population layout
@@ -4471,6 +4499,6 @@ if __name__ == "__main__":
     _assign_sector_link_countries(n)
     _assign_sector_load_countries(n)
 
-    n.export_to_netcdf(snakemake.output[0])
+    n.export_to_netcdf(snakemake.output.network)
 
     # TODO changes in case of myopic oversight
