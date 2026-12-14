@@ -2319,6 +2319,50 @@ rule retrieve_urban_percent:
         "scripts/retrieve_urban_percent.py"
 
 
+CUSTOM_DATASETS = config.get("custom_datasets_retrieval", {})
+
+
+rule retrieve_custom_dataset:
+    input:
+        sources="data/custom_datasets/{dataset}/{country}/sources.csv",
+    output:
+        raw=directory("data/custom_datasets/{dataset}/{country}/raw"),
+    wildcard_constraints:
+        dataset="[a-z_]+",
+        country="[A-Z]{2}",
+    log:
+        "logs/retrieve_custom_dataset/{dataset}_{country}.log",
+    script:
+        "scripts/retrieve_custom_dataset.py"
+
+
+rule build_custom_dataset:
+    input:
+        raw="data/custom_datasets/{dataset}/{country}/raw",
+        sources="data/custom_datasets/{dataset}/{country}/sources.csv",
+        assumptions="data/custom_datasets/{dataset}/{country}/assumptions.csv",
+    output:
+        directory("resources/" + RDIR + "custom_datasets/{dataset}/{country}"),
+    wildcard_constraints:
+        dataset="[a-z_]+",
+        country="[A-Z]{2}",
+    log:
+        "logs/" + RDIR + "build_custom_dataset/{dataset}_{country}.log",
+    script:
+        "scripts/build_custom_dataset.py"
+
+
+rule build_custom_datasets:
+    input:
+        [
+            "resources/" + RDIR + f"custom_datasets/{dataset}/{country}"
+            for dataset, countries in CUSTOM_DATASETS.get("datasets", {}).items()
+            for country in countries
+        ]
+        if CUSTOM_DATASETS.get("enable", False)
+        else [],
+
+
 rule build_ammonia_production:
     input:
         ammonia_plants="data/industry/ammonia_plants.csv",

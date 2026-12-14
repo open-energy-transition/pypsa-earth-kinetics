@@ -1,0 +1,4 @@
+custom_datasets_retrieval:
+  enable: false # if true, `build_custom_datasets` retrieves and processes the datasets below
+  datasets: # dataset -> list of countries; inputs in data/custom_datasets/{dataset}/{country}/
+    heating_stock: [] # historical heating equipment stock, e.g. ["JP"]

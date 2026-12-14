@@ -21,6 +21,7 @@
 *.tif
 *.csv
 !doc/user-guide/data/cutout_bundle_info.csv
+!doc/configtables/*.csv
 *.geojson
 *.nc
 *.xls
@@ -59,10 +60,9 @@ sample_pypsa_eur
 test/tmp/
 playground/
 !data/nuclear_p_max_pu.csv
-!data/japan_heating_stock/
-!data/japan_heating_stock/*.csv
-data/japan_heating_stock/raw/*
-!data/japan_heating_stock/raw/README.md
+!data/custom_datasets/
+!data/custom_datasets/**/*.csv
+data/custom_datasets/*/*/raw/
 
 # Specific configuration files
 configs/scenarios/config.*.yaml

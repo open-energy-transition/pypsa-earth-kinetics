@@ -24,11 +24,9 @@ kerosene fan heater,thermal_output_per_unit,3.2,kW,2.5,5.8,meti_seihin_stove,As 
 packaged air conditioner,thermal_output_per_unit,16.0,kW,11.0,22.0,crex_pac_mix,"Mix FY2024: shop ~640k of ~850k units (typ. 4-10 hp, 11-28 kW), building multi ~160k, equipment ~50k; hp-to-kW from manufacturer tables. Heating ~1.1x cooling. Consistent with METI 2013: >7.1 kW outdoor units 0.79 M vs ~0.83 M packaged AC shipments, so most packaged ACs are >7.1 kW"
 commercial heat pump water heater,thermal_output_per_unit,30.0,kW,15.0,60.0,assumption,No source found
 gas engine heat pump air conditioner,thermal_output_per_unit,50.0,kW,28.0,85.0,assumption,No source found
-gas (residential space),city_gas_share,0.77,-,0.7,0.85,hptcj_db2024_s07,FY2023 per-household space heating: city gas 244 vs LPG 73 Mcal. Remainder (LPG) mapped to oil. Energy share applied to units
-gas (residential water),city_gas_share,0.68,-,0.6,0.75,hptcj_db2024_s07,FY2023 per-household water heating: city gas 964 vs LPG 453 Mcal
 heat pump water heater (EcoCute),shipments_2001_2004,linear 0 (FY2000) to FY2005,,,,assumption,Missing in HPTCJ; product launched 2001
 *,missing_years,linear interpolation,,,,assumption,"FY1991-94, 1996-99, 2001-04 missing in HPTCJ. JRAIA series not public (site suspended); METI data on e-Stat starts 2006; Statistics Bureau Historical Statistics table 08-09-e (production, calendar year, 1985-2004) no longer online. Linear interpolation kept; effect small as pre-2005 units are mostly retired by FY2023"
-*,services_industry_split,all to services,,,,assumption,HPTCJ sections 12-13 combine services and industry
+*,services_industry_split,kept combined,,,,assumption,"HPTCJ sections 12-13 combine services and industry; no split found. Rows flagged ""includes industry"" and compared with model services"
 *,households,55.7,million,50.0,55.7,census_2020; moe_kateico2_fy2023_estat,"General households, 2020 census (55.7 M); low: MOE survey population (~50 M, excludes shop-combined dwellings)"
 electric stove,thermal_output_per_unit,1.0,kW,0.4,1.2,assumption,"Typical 400-1,200 W; no source found"
 electric carpet or kotatsu,thermal_output_per_unit,0.5,kW,0.3,0.8,assumption,Typical 300-800 W; no source found

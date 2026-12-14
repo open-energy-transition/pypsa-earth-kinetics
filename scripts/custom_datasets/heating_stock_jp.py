@@ -2,55 +2,53 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """
-Reconstruct Japan's FY2023 heating technology stock (issue #70).
+Historical heating technology stock of Japan, FY2023.
 
-Steps
------
-1. Load source extracts (shipments, household survey, energy by end use).
-2. Units in use: from the MOE household survey where available, otherwise
-   reconstructed from annual shipments with a survival curve.
-3. Convert unit counts to rated thermal output and input capacity.
-4. Map technologies to model carriers (kerosene and LPG -> oil).
-5. Distribute survey-covered technologies over regions and city classes.
-6. Estimate residential final energy and useful heat by fuel and end use.
-7. Write ``heating_stock_2023.csv`` and ``heat_production_2023.csv`` and
-   compare with model capacities on the input and output side.
+Builds the stock table defined in ``heating_stock.STOCK_COLUMNS`` from source
+files retrieved by ``retrieve_custom_dataset`` (listed in
+``data/custom_datasets/heating_stock/JP/sources.csv``):
 
-Usage
------
-    python scripts/non_workflow/build_japan_heating_stock.py
-    python scripts/non_workflow/build_japan_heating_stock.py --sources-only
+1. Units in use: from the MOE household CO2 survey where available, otherwise
+   reconstructed from HPTCJ annual shipments with a survival curve.
+2. Rated thermal output and input capacity per technology.
+3. Model carriers: kerosene and LPG -> oil; gas appliances split into city gas
+   and LPG by the residential energy shares.
+4. Regional and city-class rows for technologies covered by the survey.
+5. Residential final energy and useful heat by end use and fuel.
 
-``--sources-only`` parses the source files and writes the extracts to
-``data/japan_heating_stock/raw/`` without building the stock.
-
-Requirements
-------------
-- ``pdftotext`` (poppler-utils) on the PATH.
-- Source files saved under ``data/japan_heating_stock/raw/`` with the file
-  names in ``HPTCJ_EDITIONS`` and ``MOE_TABLES`` (see the README there).
+Requires ``pdftotext`` (poppler-utils) on the PATH.
 """
 
+import logging
 import re
+import shutil
 import subprocess
-import sys
-from math import gamma
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "japan_heating_stock"
-RAW_DIR = DATA_DIR / "raw"
+from .heating_stock import (
+    COMPARABLE,
+    INCLUDES_INDUSTRY,
+    NO_MODEL_EQUIVALENT,
+    PEAK_RATING,
+    PERSONAL_HEATING,
+    SHIPMENTS,
+    STOCK_COLUMNS,
+    SURVEY,
+    missing_row,
+    stock_from_shipments,
+)
+
+logger = logging.getLogger(__name__)
+
 REFERENCE_YEAR = 2023
 KWH_PER_MCAL = 1.163
+BOUNDS = ("value_num", "low_num", "high_num")
 
 # --- HPTCJ Data Book -------------------------------------------------------
 
-# Editions: edition -> local file name in RAW_DIR.
-# Download from https://www.hptcj.or.jp/download/data_book/
-# (2024 edition: https://www.hptcj.or.jp/download/assets/pdf/DataBook_2024.pdf,
-#  2025 edition: https://www.hptcj.or.jp/download/assets/datebook2025.pdf)
+# Editions: edition -> file name (``retrieve_as`` in sources.csv)
 HPTCJ_EDITIONS = {
     "2024": "hptcj_databook_2024.pdf",
     "2025": "hptcj_databook_2025.pdf",
@@ -106,8 +104,7 @@ _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+|[-ー])"
 
 # --- MOE household CO2 survey ----------------------------------------------
 
-# FY2023 tables (e-Stat, 閲覧用 Excel), all-Japan folder:
-# https://www.e-stat.go.jp/stat-search/files?page=1&kikan=00650&toukei=00650408&tstat=000001228745&cycle=8&tclass1=000001228765&layout=datalist
+# FY2023 tables (e-Stat): table -> file name (``retrieve_as`` in sources.csv)
 MOE_TABLES = {
     "2-1": "moe_kateico2_fy2023_t2-1.xlsx",  # appliances in use per household
     "2-3": "moe_kateico2_fy2023_t2-3.xlsx",  # year of manufacture (TV, fridge, AC)
@@ -204,23 +201,27 @@ SURVEY_STOCK = {
 SURVEY_DISTRIBUTION = {
     "room air conditioner": ("2-1", "エアコン", "", "avg"),
 }
-# Heating sized for one person rather than a room; reported, not compared.
-PERSONAL_HEATING = {"electric carpet or kotatsu"}
+# Heating sized for one person rather than a room.
+PERSONAL = {"electric carpet or kotatsu"}
 # Instantaneous water heaters are rated for peak tap flow, not for average
-# heat demand; their rated capacity is not comparable with model capacities.
+# heat demand.
 INSTANTANEOUS = {"gas water heater", "gas bath boiler", "kerosene water heater"}
-# Gas appliances: share of city gas by end use; the rest is LPG (model: oil).
-GAS_SPLIT_KEY = {"space": "gas (residential space)", "water": "gas (residential water)"}
 
 # --- Technology mapping ----------------------------------------------------
 
 # Source technology -> (sector, end_use, model_carrier, model_technology).
-# model_technology None: no heating role or no model equivalent; kept in the
-# dataset for completeness but left out of the model comparison.
+# model_technology None: no model equivalent. HPTCJ sections 12-13 combine
+# services and industry ("services_industry"). Cooling-only equipment and
+# solar water heaters (#74) are not part of the stock.
 TECHNOLOGY_MAP = {
     # Reversible air-to-air units: counted once, as space heating heat pumps.
     "room air conditioner": ("residential", "space", "electricity", "air heat pump"),
-    "packaged air conditioner": ("services", "space", "electricity", "air heat pump"),
+    "packaged air conditioner": (
+        "services_industry",
+        "space",
+        "electricity",
+        "air heat pump",
+    ),
     # Air-to-water heat pumps for water heating.
     "heat pump water heater (EcoCute)": (
         "residential",
@@ -229,7 +230,7 @@ TECHNOLOGY_MAP = {
         "air heat pump",
     ),
     "commercial heat pump water heater": (
-        "services",
+        "services_industry",
         "water",
         "electricity",
         "air heat pump",
@@ -263,86 +264,38 @@ TECHNOLOGY_MAP = {
         "resistive heater",
     ),
     "gas stove": ("residential", "space", "gas", "gas boiler"),
-    # No model equivalent: gas-driven heat pumps; residential biomass heat is
-    # a fixed demand in the model.
-    "gas engine heat pump air conditioner": ("services", "space", "gas", None),
-    "wood stove": ("residential", "space", "biomass", None),
-    # Solar thermal: coordinated with the solar thermal sub-issue.
-    "solar water heater": ("residential", "water", "solar thermal", None),
-    # Cooling equipment: not counted as heating stock.
-    "ice-storage packaged air conditioner": (
-        "services",
-        "cooling",
-        "electricity",
+    "wood stove": ("residential", "space", "biomass", "biomass boiler"),
+    # Gas-driven heat pumps: no model equivalent.
+    "gas engine heat pump air conditioner": (
+        "services_industry",
+        "space",
+        "gas",
         None,
     ),
-    "chilling unit": ("services", "cooling", "electricity", None),
-    "absorption chiller": ("services", "cooling", "gas", None),
-    "turbo chiller": ("services", "cooling", "electricity", None),
 }
 
-# Model heat pumps are typed by location ("air" urban, "ground" rural), not by
-# heat source; both are compared with the air-source stock.
-COMPARISON_GROUPS = {
-    "air heat pump": "heat pump",
-    "ground heat pump": "heat pump",
-    "gas boiler": "gas boiler",
-    "oil boiler": "oil boiler",
-    "resistive heater": "resistive heater",
-}
-
-STOCK_COLUMNS = [
-    "reference_year",
-    "geography",
-    "geography_level",
-    "sector",
-    "end_use",
-    "technology",
-    "model_technology",
-    "model_carrier",
-    "equipment_count",
-    "equipment_count_low",
-    "equipment_count_high",
-    "input_capacity_mw",
-    "input_capacity_low_mw",
-    "input_capacity_high_mw",
-    "thermal_capacity_mw",
-    "thermal_capacity_low_mw",
-    "thermal_capacity_high_mw",
-    "source_id",
-    "estimation_method",
-    "coverage_flag",
-    "notes",
+# Technologies without source data: (sector, end_use, technology, model
+# technology). Reported with empty capacities, not zero.
+MISSING_TECHNOLOGIES = [
+    ("services", "space and water", "gas boiler", "gas boiler"),
+    ("services", "space and water", "oil boiler", "oil boiler"),
+    ("services", "space and water", "electric boiler", "resistive heater"),
+    ("services", "space", "biomass boiler", "biomass boiler"),
+    ("residential", "space", "ground-source heat pump", "ground heat pump"),
+    ("services", "space", "ground-source heat pump", "ground heat pump"),
+    ("residential", "space", "heat pump hot-water floor heating", "air heat pump"),
 ]
-BOUNDS = ("value_num", "low_num", "high_num")
-
-
-def stock_from_shipments(shipments, mean_lifetime, shape=2.0):
-    """
-    Units in use in ``REFERENCE_YEAR`` from annual shipments.
-
-    Uses a Weibull survival curve with the given mean lifetime (years).
-
-    Parameters
-    ----------
-    shipments : pd.Series
-        Annual unit shipments indexed by year.
-    mean_lifetime : float
-        Mean equipment lifetime in years.
-    shape : float
-        Weibull shape parameter.
-    """
-    scale = mean_lifetime / gamma(1 + 1 / shape)
-    age = REFERENCE_YEAR - shipments.index.to_numpy()
-    survival = np.exp(-((np.clip(age, 0, None) / scale) ** shape))
-    return float((shipments.to_numpy() * survival).sum())
-
 
 # --- Source loaders --------------------------------------------------------
 
 
 def _pdf_page_text(pdf, page):
     """Text of one PDF page with its layout kept (columns stay aligned)."""
+    if shutil.which("pdftotext") is None:
+        raise RuntimeError(
+            "pdftotext not found. Install poppler (e.g. `conda install "
+            "-c conda-forge poppler` or `apt install poppler-utils`)."
+        )
     return subprocess.run(
         ["pdftotext", "-layout", "-f", str(page), "-l", str(page), str(pdf), "-"],
         check=True,
@@ -351,14 +304,14 @@ def _pdf_page_text(pdf, page):
     ).stdout
 
 
-def _hptcj_pdf(edition, raw_dir=RAW_DIR):
-    pdf = raw_dir / HPTCJ_EDITIONS[edition]
-    if not pdf.exists():
+def _source_file(raw_dir, name):
+    path = raw_dir / name
+    if not path.exists():
         raise FileNotFoundError(
-            f"{pdf} not found. Download the HPTCJ Data Book {edition} "
-            "(see HPTCJ_EDITIONS) and save it under that name."
+            f"{path} not found. Run the rule retrieve_custom_dataset or download "
+            "it as listed in sources.csv (column retrieve_as)."
         )
-    return pdf
+    return path
 
 
 def _parse_hptcj_table(text):
@@ -400,24 +353,18 @@ def _parse_hptcj_table(text):
     return records
 
 
-def load_hptcj_shipments(raw_dir=RAW_DIR):
+def load_hptcj_shipments(raw_dir):
     """
     Annual domestic shipments from the HPTCJ Data Book, sections 9-13.
 
     Combines all editions in ``HPTCJ_EDITIONS``; where editions overlap the
-    newest is kept and revisions are reported. Section 9 (room air
+    newest is kept and revisions are logged. Section 9 (room air
     conditioners, thousand units) duplicates the exact counts in section 10
     and only contributes years section 10 lacks.
-
-    Returns
-    -------
-    pd.DataFrame
-        Long format: source_id, edition, section, pdf_page, sector,
-        technology, technology_jp, unit, fiscal_year, value.
     """
     rows = []
-    for edition in HPTCJ_EDITIONS:
-        pdf = _hptcj_pdf(edition, raw_dir)
+    for edition, name in HPTCJ_EDITIONS.items():
+        pdf = _source_file(raw_dir, name)
         for page, (section, sector, scale) in HPTCJ_SHIPMENT_PAGES.items():
             for label, unit, year, value in _parse_hptcj_table(
                 _pdf_page_text(pdf, page)
@@ -450,7 +397,7 @@ def load_hptcj_shipments(raw_dir=RAW_DIR):
     revised = by_edition.dropna()
     revised = revised[revised.nunique(axis=1) > 1]
     if not revised.empty:
-        print(f"HPTCJ values revised between editions (newest kept):\n{revised}")
+        logger.info(f"HPTCJ values revised between editions (newest kept):\n{revised}")
 
     df = df.sort_values("edition").drop_duplicates(key, keep="last")
     df["source_id"] = "hptcj_db" + df.edition + "_s" + df.section.str.zfill(2)
@@ -469,7 +416,7 @@ def load_hptcj_shipments(raw_dir=RAW_DIR):
     return df.sort_values(["sector", "technology", "unit", "fiscal_year"])[columns]
 
 
-def load_hptcj_end_use(raw_dir=RAW_DIR):
+def load_hptcj_end_use(raw_dir):
     """
     Residential energy per household by end use and fuel (HPTCJ section 7).
 
@@ -478,7 +425,7 @@ def load_hptcj_end_use(raw_dir=RAW_DIR):
     pd.DataFrame
         end_use, fuel, mcal_per_household (千kcal/世帯), source_id.
     """
-    pdf = _hptcj_pdf(HPTCJ_END_USE["edition"], raw_dir)
+    pdf = _source_file(raw_dir, HPTCJ_EDITIONS[HPTCJ_END_USE["edition"]])
     rows = []
     for line in _pdf_page_text(pdf, HPTCJ_END_USE["page"]).splitlines():
         # Chart labels may precede the row label on the same line.
@@ -504,7 +451,7 @@ def load_hptcj_end_use(raw_dir=RAW_DIR):
     return df
 
 
-def load_moe_tables(raw_dir=RAW_DIR):
+def load_moe_tables(raw_dir):
     """
     MOE household CO2 survey tables in ``MOE_TABLES``: national, regional and
     city-class rows.
@@ -518,13 +465,8 @@ def load_moe_tables(raw_dir=RAW_DIR):
         of households, sampling-weighted).
     """
     rows = []
-    for table, filename in MOE_TABLES.items():
-        path = raw_dir / filename
-        if not path.exists():
-            raise FileNotFoundError(
-                f"{path} not found. Download MOE table {table} (see MOE_TABLES)."
-            )
-        sheet = pd.read_excel(path, header=None).fillna("")
+    for table, name in MOE_TABLES.items():
+        sheet = pd.read_excel(_source_file(raw_dir, name), header=None).fillna("")
         item = sheet.iloc[5].replace("", np.nan).ffill().fillna("")
         measure = sheet.iloc[7].replace("", np.nan).ffill().fillna("")
         for r in range(10, sheet.shape[0]):
@@ -553,26 +495,21 @@ def load_moe_tables(raw_dir=RAW_DIR):
     return pd.DataFrame(rows)
 
 
-def load_sources():
-    """
-    Load all source extracts, keyed by name.
-
-    JRAIA statistics are not public and METI annual series before 2006 are
-    not accessible (see ``sources.csv``).
-    """
+def load_sources(raw_dir):
+    """Load all source extracts, keyed by name."""
     return {
-        "hptcj_shipments": load_hptcj_shipments(),
-        "hptcj_end_use": load_hptcj_end_use(),
-        "moe_survey": load_moe_tables(),
+        "hptcj_shipments": load_hptcj_shipments(raw_dir),
+        "hptcj_end_use": load_hptcj_end_use(raw_dir),
+        "moe_survey": load_moe_tables(raw_dir),
     }
 
 
 # --- Stock -----------------------------------------------------------------
 
 
-def load_assumptions():
+def load_assumptions(path):
     """``assumptions.csv`` with numeric copies of value, low and high."""
-    assumptions = pd.read_csv(DATA_DIR / "assumptions.csv")
+    assumptions = pd.read_csv(path)
     for column in ("value", "low", "high"):  # text rows (e.g. methods) become NaN
         assumptions[column + "_num"] = pd.to_numeric(
             assumptions[column], errors="coerce"
@@ -605,6 +542,18 @@ def annual_shipments(shipments, technology, first_year=1990, last_year=REFERENCE
     return series.reindex(years).interpolate(method="index")
 
 
+def city_gas_shares(end_use):
+    """
+    Share of city gas in residential gas use (city gas + LPG) by end use.
+
+    Applied to gas appliance counts, which include LPG appliances.
+    """
+    gas = end_use.pivot_table(
+        index="end_use", columns="fuel", values="mcal_per_household"
+    )
+    return gas["city gas"] / (gas["city gas"] + gas["LPG"])
+
+
 def survey_per_household(survey, spec, level="national"):
     """
     Units per household for each area of ``level`` from a survey item spec
@@ -622,7 +571,7 @@ def survey_per_household(survey, spec, level="national"):
     return per_household, rows.set_index("area").weight
 
 
-def build_stock(sources=None):
+def build_stock(sources, assumptions):
     """
     Assemble the stock table in the schema of ``STOCK_COLUMNS``.
 
@@ -632,14 +581,15 @@ def build_stock(sources=None):
     mean lifetime). Units are multiplied by rated thermal output per unit;
     input capacity is thermal capacity divided by rated efficiency. Gas
     appliances are split into city gas (model gas) and LPG (model oil).
+    Technologies without data get rows with empty capacities.
 
     Regional and city-class rows distribute the national rows of
     technologies with survey data by the survey's units in use per area.
     """
-    sources = sources or load_sources()
     shipments = sources["hptcj_shipments"]
     survey = sources["moe_survey"]
-    assumptions = load_assumptions()
+    end_use = sources["hptcj_end_use"]
+    gas_shares = city_gas_shares(end_use)
     shape = _assumption(assumptions, "*", "weibull_shape").value_num
     households = _assumption(assumptions, "*", "households")
     section_ids = shipments.groupby("technology").source_id.agg(
@@ -649,7 +599,10 @@ def build_stock(sources=None):
     def reconstructed_units(technology):
         series = annual_shipments(shipments, technology)
         life = _assumption(assumptions, technology, "mean_lifetime")
-        units = {b: stock_from_shipments(series, life[b], shape) for b in BOUNDS}
+        units = {
+            b: stock_from_shipments(series, life[b], REFERENCE_YEAR, shape)
+            for b in BOUNDS
+        }
         method = (
             f"Shipments FY{series.index.min()}-{REFERENCE_YEAR} (gaps interpolated), "
             f"Weibull survival (mean {life.value_num:g} y "
@@ -657,17 +610,14 @@ def build_stock(sources=None):
         )
         return units, method
 
-    heating = {
-        t: v
-        for t, v in TECHNOLOGY_MAP.items()
-        if v[1] != "cooling" and v[2] != "solar thermal"
-    }
     reconstructed = {
-        t: reconstructed_units(t) for t in heating if t in set(shipments.technology)
+        t: reconstructed_units(t)
+        for t in TECHNOLOGY_MAP
+        if t in set(shipments.technology)
     }
 
     rows = []
-    for technology, (sector, end_use, carrier, model_tech) in heating.items():
+    for technology, (sector, end_use_, carrier, model_tech) in TECHNOLOGY_MAP.items():
         rating = _assumption(assumptions, technology, "thermal_output_per_unit")
         efficiency = _assumption(assumptions, technology, "rated_efficiency")
         notes = []
@@ -692,10 +642,10 @@ def build_stock(sources=None):
                 f"x households {households.value_num:g} M "
                 f"[{households.low_num:g}-{households.high_num:g}]"
             )
-            flag, source_id = "survey", f"moe_kateico2_fy2023_t{spec[0]}"
+            basis, source_id = SURVEY, f"moe_kateico2_fy2023_t{spec[0]}"
         else:
             units, method = reconstructed[technology]
-            flag, source_id = "reconstructed", section_ids[technology]
+            basis, source_id = SHIPMENTS, section_ids[technology]
         method += (
             f"; {rating.value_num:g} kW/unit [{rating.low_num:g}-{rating.high_num:g}]"
             f"; rated efficiency {efficiency.value_num:g} "
@@ -709,31 +659,31 @@ def build_stock(sources=None):
             "high_num": thermal["high_num"] / efficiency.low_num,
         }
 
+        flags = []
         if technology in INSTANTANEOUS:
-            flag += "; peak rating, not comparable"
-        elif technology in PERSONAL_HEATING:
-            flag += "; personal heating, not comparable"
-        elif model_tech is None:
-            flag += "; no model equivalent"
+            flags.append(PEAK_RATING)
+        if technology in PERSONAL:
+            flags.append(PERSONAL_HEATING)
+        if model_tech is None:
+            flags.append(NO_MODEL_EQUIVALENT)
+        if sector == "services_industry":
+            flags.append(INCLUDES_INDUSTRY)
         base = dict(
             reference_year=REFERENCE_YEAR,
             geography="JP",
             geography_level="national",
             sector=sector,
-            end_use=end_use,
+            end_use=end_use_,
             technology=technology,
-            model_technology=model_tech,
-            model_carrier=carrier,
+            data_basis=basis,
             source_id=f"{source_id}; assumptions.csv",
             estimation_method=method,
-            coverage_flag=flag,
+            coverage_flag="; ".join(flags) or COMPARABLE,
         )
 
         # Split gas appliances (excluding gas engine heat pumps) by fuel.
         if carrier == "gas" and model_tech is not None:
-            share = _assumption(
-                assumptions, GAS_SPLIT_KEY[end_use], "city_gas_share"
-            ).value_num
+            share = gas_shares[end_use_]
             parts = [
                 (share, "gas", model_tech, "city gas share"),
                 (1 - share, "oil", "oil boiler", "LPG share"),
@@ -752,18 +702,21 @@ def build_stock(sources=None):
                 row[name + suffix] = values["value_num"] * factor
                 row[name + "_low" + suffix] = values["low_num"] * factor
                 row[name + "_high" + suffix] = values["high_num"] * factor
-            row["notes"] = (
-                "; ".join(
-                    notes
-                    + (
-                        [f"{label} {factor:.2f} of units (EDMC FY2023 energy shares)"]
-                        if label
-                        else []
-                    )
-                )
-                or None
+            split_note = (
+                [
+                    f"{label} {factor:.2f} of units (residential energy shares, "
+                    f"{end_use.source_id.iloc[0]})"
+                ]
+                if label
+                else []
             )
+            row["notes"] = "; ".join(notes + split_note) or None
             rows.append(row)
+
+    for sector, end_use_, technology, model_tech in MISSING_TECHNOLOGIES:
+        rows.append(
+            missing_row(REFERENCE_YEAR, "JP", sector, end_use_, technology, model_tech)
+        )
 
     national = pd.DataFrame(rows, columns=STOCK_COLUMNS)
     stock = pd.concat([national, distribute(national, survey)], ignore_index=True)
@@ -817,7 +770,7 @@ def distribute(national, survey):
 # --- Heat production -------------------------------------------------------
 
 
-def build_heat_production(sources=None):
+def build_heat_production(sources, assumptions):
     """
     Residential final energy and useful heat by fuel and end use, FY2023.
 
@@ -826,9 +779,7 @@ def build_heat_production(sources=None):
     converted, because its split between heat pumps (COP > 1) and resistive
     heating is unknown.
     """
-    sources = sources or load_sources()
     end_use = sources["hptcj_end_use"]
-    assumptions = load_assumptions()
     households = _assumption(assumptions, "*", "households")
     carriers = {
         "electricity": "electricity",
@@ -871,47 +822,28 @@ def build_heat_production(sources=None):
     return df
 
 
-# --- Model comparison ------------------------------------------------------
+# --- Entry point -----------------------------------------------------------
 
 
-def compare_with_model(stock):
+def build(raw_dir, data_dir, output_dir):
     """
-    National capacity by technology group vs. model, input and output side.
+    Build the dataset from the source files in ``raw_dir`` and the committed
+    inputs in ``data_dir`` (``assumptions.csv``), writing to ``output_dir``:
 
-    Model capacities are link capacities (``p_nom_opt``), i.e. on the input
-    side; output = input x model efficiency. Rows flagged as not comparable
-    (instantaneous water heaters, personal heating) or without a model
-    equivalent are left out.
+    - ``heating_stock.csv``: stock and capacity by technology and area.
+    - ``heat_production.csv``: residential final energy and useful heat.
+    - ``extracts/``: source tables as parsed, for inspection.
     """
-    model = pd.read_csv(DATA_DIR / "model_capacities_2023.csv")
-    model["group"] = model.technology.map(COMPARISON_GROUPS)
-    model = model.groupby("group")[["capacity_input_gw", "capacity_output_gw"]].sum()
+    sources = load_sources(raw_dir)
+    assumptions = load_assumptions(data_dir / "assumptions.csv")
 
-    ref = stock[
-        (stock.geography_level == "national")
-        & ~stock.coverage_flag.str.contains("not comparable|no model equivalent")
-    ].copy()
-    ref["group"] = ref.model_technology.map(COMPARISON_GROUPS)
-    columns = [
-        c for c in STOCK_COLUMNS if c.startswith(("input_capacity", "thermal_capacity"))
-    ]
-    ref = ref.groupby("group")[columns].sum().div(1e3)
-    ref.columns = [c.replace("_mw", "_gw") for c in ref.columns]
-    return model.join(ref, how="outer")
+    (output_dir / "extracts").mkdir(parents=True, exist_ok=True)
+    for name, df in sources.items():
+        df.to_csv(output_dir / "extracts" / f"{name}.csv", index=False)
 
-
-if __name__ == "__main__":
-    if "--sources-only" in sys.argv:
-        for name, df in load_sources().items():
-            df.to_csv(RAW_DIR / f"{name}.csv", index=False)
-            print(f"wrote {len(df)} rows to {RAW_DIR / f'{name}.csv'}")
-        sys.exit()
-
-    sources = load_sources()
-    stock = build_stock(sources)
-    stock.to_csv(DATA_DIR / "heating_stock_2023.csv", index=False)
-    build_heat_production(sources).to_csv(
-        DATA_DIR / "heat_production_2023.csv", index=False
+    build_stock(sources, assumptions).to_csv(
+        output_dir / "heating_stock.csv", index=False
     )
-    pd.set_option("display.width", 200)
-    print(compare_with_model(stock).round(1))
+    build_heat_production(sources, assumptions).to_csv(
+        output_dir / "heat_production.csv", index=False
+    )

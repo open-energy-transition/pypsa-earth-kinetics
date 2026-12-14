@@ -511,6 +511,16 @@ Specifies which custom datasets are used to replace or supplement the default mo
 
 {{ read_csv('configtables/custom_data.csv') }}
 
+### custom_datasets_retrieval
+
+Optional retrieval and processing of external datasets whose source files cannot be redistributed. The source files are downloaded locally and the derived datasets are written to ``resources``; neither is version-controlled. Run with ``snakemake -j1 build_custom_datasets``.
+
+```yaml
+--8<-- "configtables/snippets/custom_datasets_retrieval.yaml"
+```
+
+{{ read_csv('configtables/custom_datasets_retrieval.csv') }}
+
 ### existing_capacities
 
 Vintage grouping and thresholds for brownfield power and heating capacities in ``add_existing_baseyear`` and related rules.
