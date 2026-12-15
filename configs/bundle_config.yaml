@@ -283,28 +283,28 @@ databundles:
     unzip: false
     output: [data/ports/UpdatedPub150.csv]
 
-  # Emission dataset for CO2 emissions excluding short-cycle organic carbon from EDGAR v6.0. Source: Crippa, M., Guizzardi, D., Muntean, M., Schaaf, E., Lo Vullo, E., Solazzo, E., Monforti-Ferrario, F., Olivier, J.G.J., Vignati, E. (2023). EDGAR v6.0 Global Air Pollutant Emissions. European Commission, Joint Research Centre (JRC). https://data.jrc.ec.europa.eu/dataset/jrc-edgar-v60
+  # IEA-EDGAR fossil CO2 emissions inventory, 1970-2025.
   bundle_edgar:
     countries: [Earth]
     tutorial: false
     category: co2emissions
     destination: "data/co2_emissions"
     urls:
-      direct: "https://github.com/pypsa-meets-earth/temporary_storage/raw/refs/heads/main/datasets/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip"
+      direct: "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/EDGAR/datasets/EDGAR_2026_GHG/IEA_EDGAR_CO2_1970_2025.zip"
     unzip: true
-    output: [data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls]
+    output: [data/co2_emissions/IEA_EDGAR_CO2_1970_2025.xlsx]
 
   # To be removed after tutorial "any" is implemented
-  # Emission dataset for CO2 emissions excluding short-cycle organic carbon from EDGAR v6.0. Source: Crippa, M., Guizzardi, D., Muntean, M., Schaaf, E., Lo Vullo, E., Solazzo, E., Monforti-Ferrario, F., Olivier, J.G.J., Vignati, E. (2023). EDGAR v6.0 Global Air Pollutant Emissions. European Commission, Joint Research Centre (JRC). https://data.jrc.ec.europa.eu/dataset/jrc-edgar-v60
+  # IEA-EDGAR fossil CO2 emissions inventory, 1970-2025.
   bundle_edgar_tutorial:
     countries: [Earth]
     tutorial: true
     category: co2emissions
     destination: "data/co2_emissions"
     urls:
-      direct: "https://github.com/pypsa-meets-earth/temporary_storage/raw/refs/heads/main/datasets/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip"
+      direct: "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/EDGAR/datasets/EDGAR_2026_GHG/IEA_EDGAR_CO2_1970_2025.zip"
     unzip: true
-    output: [data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls]
+    output: [data/co2_emissions/IEA_EDGAR_CO2_1970_2025.xlsx]
 
   # # data bundle of the data folder for the african continent
   # bundle_landclassification:

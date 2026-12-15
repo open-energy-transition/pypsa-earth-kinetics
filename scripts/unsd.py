@@ -3,11 +3,14 @@
 
 """Shared UNSD SDMX data loading and normalization."""
 
+import logging
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pandas as pd
 from download_unsd_sdmx import country_to_unsd_area
+
+logger = logging.getLogger(__name__)
 
 
 def read_sdmx_labels(root, codelist_id):
@@ -273,9 +276,16 @@ def convert_to_twh(rows, factors):
 
     rows["Quantity_TWh"] = float("nan")
 
-    rows.loc[mass_or_volume, "Quantity_TWh"] = rows.loc[
-        mass_or_volume, "Quantity"
-    ] * rows.loc[mass_or_volume, "Commodity"].map(factors)
+    conversion = rows.Commodity.map(factors)
+    if "CONVERSION_FACTOR" in rows:
+        # Prefer observation-specific UNSD calorific values when available.
+        reported = pd.to_numeric(rows.CONVERSION_FACTOR, errors="coerce")
+        reported = reported.where(reported.gt(0) & reported.lt(float("inf")))
+        conversion = (reported / 3600).combine_first(conversion)
+
+    rows.loc[mass_or_volume, "Quantity_TWh"] = (rows.Quantity * conversion).loc[
+        mass_or_volume
+    ]
 
     rows.loc[electricity, "Quantity_TWh"] = rows.loc[electricity, "Quantity"] / 1000
 
@@ -288,9 +298,6 @@ def prepare_demand_rows(
     directory, countries, year, factors, commodities, max_year_gap=0, industry=False
 ):
     """Prepare normalized and reconciled UNSD demand observations."""
-    import logging
-
-    logger = logging.getLogger(__name__)
     rows = load_unsd(directory, countries)
 
     if industry:
