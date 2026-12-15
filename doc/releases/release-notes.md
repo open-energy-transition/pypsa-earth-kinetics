@@ -10,11 +10,11 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
-* Separate captured CO2 from permanent geological sequestration and improve sectoral CO2 constraint accounting [PR #2220](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2220), [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100)
+* Separate captured CO2 from permanent geological sequestration and improve sectoral CO2 constraint accounting [PR #2220](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2220), [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
-* Account separately for non-energy product-use CO2 emissions [PR #2222](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2222)
+* Account separately for non-energy product-use CO2 emissions [PR #2222](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2222), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
-* Preserve industrial fuel identities and reported secondary fuel balances [PR #2225](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2225)
+* Preserve industrial fuel identities and reported secondary fuel balances [PR #2225](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2225), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
 * Introduce inventory-based industrial process emissions and calibrate the Japan scenarios using the NIES 2023 national inventory, with industry-specific projections for future planning horizons [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58), [upstream PR #2197](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2197)
 
@@ -32,13 +32,13 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
-* Update the model's EDGAR inventory to the IEA-EDGAR 1970–2025 workbook and correct units for automatically derived CO2 limits [PR #2130](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2130)
+* Update the model's EDGAR inventory to the IEA-EDGAR 1970–2025 workbook and correct units for automatically derived CO2 limits [PR #2130](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2130), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
-* Preserve fuel identity in non-energy consumption [PR #2221](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2221)
+* Preserve fuel identity in non-energy consumption [PR #2221](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2221), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
-* Preserve agricultural fuel demand and associated CO2 emissions [PR #2223](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2223)
+* Preserve agricultural fuel demand and associated CO2 emissions [PR #2223](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2223), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
-* Use reported UNSD calorific values when available and reuse cached SDMX observations [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
+* Use reported UNSD calorific values when available and reuse cached SDMX observations [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
 * Make capacity expansion of sector-coupled electricity generation technologies configurable through `sector.extendable_carriers.Link`, preserving existing default behaviour [PR #2175](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2175)
 
