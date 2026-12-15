@@ -35,12 +35,12 @@ Relevant Settings
 Inputs
 ------
 
-- ``networks/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}.nc``: confer :ref:`prepare`
+- ``networks/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}.nc``: confer :ref:`prepare`
 
 Outputs
 -------
 
-- ``results/networks/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}.nc``: Solved PyPSA network including optimisation results
+- ``results/networks/elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}.nc``: Solved PyPSA network including optimisation results
 
     .. image:: /img/results.png
         :width: 40 %
@@ -298,12 +298,11 @@ def add_CCL_constraints(n, config):
             [fixed_grouper["country"], fixed_grouper["carrier"]]
         ).sum()
 
-        min_values = min_values.subtract(existing_capacities, fill_value=0).clip(
-            lower=0
+        existing_capacities = existing_capacities.reindex(
+            agg_p_nom_minmax.index, fill_value=0
         )
-        max_values = max_values.subtract(existing_capacities, fill_value=0).clip(
-            lower=0
-        )
+        min_values = (min_values - existing_capacities).clip(lower=0)
+        max_values = (max_values - existing_capacities).clip(lower=0)
 
         logger.info("Considered existing fixed capacities in CCL constraints.")
 
@@ -642,14 +641,25 @@ def add_RES_constraints(n, res_share, config):
 
     renew_techs = config["electricity"]["renewable_carriers"]
 
-    charger_carriers = ["H2 electrolysis", "battery charger"]
-    discharger_carriers = ["H2 fuel cell", "battery discharger"]
+    storage_carriers = n.stores.carrier[
+        n.stores.carrier.isin(config["storage_techs"])
+    ].unique()
+
+    charger_carriers = [
+        f"{carrier} {suffix}"
+        for carrier in storage_carriers
+        for suffix in ("charger", "electrolysis")
+    ]
+    discharger_carriers = [
+        f"{carrier} {suffix}"
+        for carrier in storage_carriers
+        for suffix in ("discharger", "fuel cell")
+    ]
 
     lgrouper = n.loads.bus.map(n.buses.country).rename("country")
 
-    load = (
-        n.snapshot_weightings.generators @ n.loads_t.p_set.T.groupby(lgrouper).sum().T
-    )
+    load_profiles = n.get_switchable_as_dense("Load", "p_set")
+    load = n.snapshot_weightings.generators @ load_profiles.T.groupby(lgrouper).sum().T
     rhs = res_share * load
 
     dispatch = n.model["Generator-p"]
@@ -750,7 +760,7 @@ def add_RES_constraints(n, res_share, config):
 
             lhs = lhs + lhs_discharge
 
-    n.model.add_constraints(lhs == rhs, name="res_share")
+    n.model.add_constraints(lhs >= rhs, name="res_share")
 
 
 def add_land_use_constraint(n):
@@ -1698,7 +1708,14 @@ def extra_functionality(n, snapshots):
     policy_file = sector_policy.get("policy_file")
     planning_horizon = getattr(snakemake.wildcards, "planning_horizons", None)
 
-    if co2_limit_active and policy_file and planning_horizon is not None:
+    is_sector_coupled = "sopts" in snakemake.wildcards.keys()
+
+    if (
+        is_sector_coupled
+        and co2_limit_active
+        and policy_file
+        and planning_horizon is not None
+    ):
         logger.info("setting country and sector specific CO2 limits")
         add_co2_sector_limits(
             n,
@@ -1765,7 +1782,7 @@ if __name__ == "__main__":
             planning_horizons="2030",
             discountrate="0.071",
             sopts="144H",
-            configfile="config.tutorial.yaml",
+            configfiles="config.tutorial.yaml",
         )
 
     configure_logging(snakemake)
@@ -1815,6 +1832,6 @@ if __name__ == "__main__":
         **snakemake.config,
         "wildcards": dict(snakemake.wildcards),
     }
-    n.export_to_netcdf(snakemake.output[0])
+    n.export_to_netcdf(snakemake.output.network)
     logger.info(f"Objective function: {n.objective}")
     logger.info(f"Objective constant: {n.objective_constant}")
