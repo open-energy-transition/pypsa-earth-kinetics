@@ -16,7 +16,8 @@ The `sector.industry_process_emissions.method` option supports:
 
 ## Methodology
 
-Inventory-based methods cover IPCC categories 2.A, 2.B and 2.C.
+Inventory-based process emissions cover IPCC categories 2.A, 2.B and 2.C.
+Reported IPCC 2.D (non-energy product-use) emissions are included separately as direct atmospheric releases, without extrapolation or availability for capture.
 Emissions are expressed in tCO2/year.
 
 Historical emissions are aligned with the demand base year and
@@ -67,6 +68,51 @@ Both Japan scenarios use the 2023 national inventory.
 
 Values are in MtCO2/year.
 
+## Historical CO2 reconciliation: Japan 2023
+
+An integration run at 24h resolution with 100 clusters (Status run_025)
+completed the workflow, but Gurobi returned a suboptimal solution. The
+following values are provisional diagnostics, not the final calibration.
+
+| Sector | Model (MtCO2) | EDGAR 2023 (MtCO2) |
+| --- | ---: | ---: |
+| Buildings and agricultural energy use | 105.41 | 107.21 |
+| Industrial combustion | 145.39 | 163.83 |
+| Industrial processes and product use | 37.64 | 53.64 |
+| Power and heat generation | 445.30 | 440.78 |
+| Transport | 189.36 | 186.41 |
+| Comparable total | 923.10 | 951.87 |
+
+The comparison excludes EDGAR non-energy agriculture, fuel exploitation,
+and waste-management emissions that do not have equivalent model sectors.
+The model includes 35.05 MtCO2 of NIES process emissions (2.A–2.C) and
+2.59 MtCO2 of product-use emissions (2.D). These inventory inputs are not
+calibrated against EDGAR.
+
+Final energy coverage is 99.99% of classified model consumption. The
+comparison includes domestic and international aviation/navigation energy,
+while international bunker emissions are excluded from territorial CO2.
+Unspecified industries remain included in both Japan scenarios to retain
+29.85 TWh of reported 2023 final energy consumption.
+
+### Structural limitations
+
+- The model aggregates 123.25 TWh of industrial coke, coke oven gas,
+  blast furnace gas, recovered gases and petroleum coke into coal and oil.
+  The secondary-fuel diagnostics preserve the original UNSD commodity
+  identities and transformation flows, but do not establish a closed
+  physical carbon balance. Coke ovens and blast furnaces are not explicitly
+  represented. Avoid inferring missing emissions from supply residuals or
+  tuning emission factors to match EDGAR.
+- UNSD reports 78.01 TWh of fossil own-use consumption in extraction,
+  refining and LNG regasification, including 48.29 TWh of refinery gas.
+  The model does not explicitly represent these upstream transformation
+  activities. The EDGAR fuel-exploitation sector (46.59 MtCO2) is therefore
+  outside the comparable scope. Adding refinery gas as an unrestricted
+  primary fuel would not constitute a reconciled carbon balance.
+- Electricity dispatch calibration is a separate task: aggregate agreement
+  in power-sector CO2 does not establish agreement by generation technology.
+
 ## Sources
 
 - European Commission, JRC, EDGAR v6.0 GHG emissions, 1970-2018:
@@ -85,11 +131,11 @@ https://www.nies.go.jp/gio/en/copyright/index.html
 
 - UNSD and IPCC accounting boundaries may differ.
 - Residual overlaps between fuel and process emissions remain possible.
-- Categories outside IPCC 2.A-2.C are not included.
+- Categories outside IPCC 2.A-2.D are not included.
 - Japanese inventory data refer to fiscal years.
 - Ammonia reconciliation has been tested with synthetic data only.
-- EDGAR 2026 workbook compatibility remains to be verified.
-- Preprocessing tests passed; solved-network validation is pending.
+- The national-inventory pathway does not depend on the EDGAR workbook. The EDGAR pathway uses the 1970–2025 IEA-EDGAR 2026 workbook; validation against EDGAR sector totals remains independent of the model input.
+- Preprocessing and solved-network validation completed for Japan 2023 and 2030.
 
 ## Reproducing the Japan inventory
 
@@ -97,25 +143,12 @@ Download the original NIES 2025 workbook:
 
 https://www.nies.go.jp/gio/en/archive/ghgdata/ua88o20000099t0j-att/L5-7gas_2025_gioweb_1.0.xlsx
 
-Generate the standardized input:
+Generate the standardized input before running the Japan scenarios:
 
-```bash
-python scripts/extract_japan_process_emissions.py \
-    /path/to/japan_inventory.xlsx \
-    data/demand/national_process_emissions.csv
-
-## Reproducing the Japan inventory
-
-Download the original NIES 2025 workbook:
-
-https://www.nies.go.jp/gio/en/archive/ghgdata/ua88o20000099t0j-att/L5-7gas_2025_gioweb_1.0.xlsx
-
-Generate the standardized input:
-
-    python scripts/extract_japan_process_emissions.py \
-        /path/to/japan_inventory.xlsx \
-        data/demand/national_process_emissions.csv
+    python scripts/extract_japan_process_emissions.py /path/to/japan_inventory.xlsx data/demand/national_process_emissions.csv
 
 The generated CSV is not distributed with the repository.
+Its reproducibility has been verified against the original workbook.
+
 Metal industry disaggregation follows Table 4-41 of the
 2025 National Greenhouse Gas Inventory Document of Japan.

@@ -1045,13 +1045,13 @@ if config["co2"]["automatic_emission"]["enable"] or USE_EDGAR_INDUSTRY:
     rule retrieve_emissions:
         input:
             storage.http(
-                "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/EDGAR/datasets/v60_GHG/CO2_excl_short-cycle_org_C/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip",
+                "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/EDGAR/datasets/EDGAR_2026_GHG/IEA_EDGAR_CO2_1970_2025.zip",
                 keep_local=True,
             ),
         output:
             edgar_folder=directory("data/co2_emissions/"),
-            edgar_zip="data/co2_emissions/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip",
-            edgar_xlsx="data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls",
+            edgar_zip="data/co2_emissions/IEA_EDGAR_CO2_1970_2025.zip",
+            edgar_xlsx="data/co2_emissions/IEA_EDGAR_CO2_1970_2025.xlsx",
         log:
             "logs/" + RDIR + "retrieve_emissions.log",
         run:
@@ -1060,7 +1060,7 @@ if config["co2"]["automatic_emission"]["enable"] or USE_EDGAR_INDUSTRY:
 
     rule build_co2_emissions:
         input:
-            edgar="data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls",
+            edgar="data/co2_emissions/IEA_EDGAR_CO2_1970_2025.xlsx",
         output:
             emissions="resources/" + RDIR + "co2_emissions_elec_and_heat.csv",
         log:
@@ -1502,6 +1502,12 @@ rule prepare_sector_network:
             + SECDIR
             + "demand/industrial_energy_demand_per_node_elec_s{simpl}_{clusters}_{planning_horizons}.csv",
         ),
+        non_energy_product_emissions=branch(
+            sector_enable["industry"],
+            "resources/"
+            + SECDIR
+            + "demand/non_energy_product_emissions_s{simpl}_{clusters}_{planning_horizons}.csv",
+        ),
         industrial_demand_by_subsector=branch(
             sector_enable["industry"],
             "resources/"
@@ -1743,7 +1749,7 @@ rule retrieve_unsd_sdmx_structure:
     input:
         downloader="scripts/download_unsd_sdmx.py",
     output:
-        UNSD_SDMX_DIR + "/structure.xml",
+        update(UNSD_SDMX_DIR + "/structure.xml"),
     params:
         directory=UNSD_SDMX_DIR,
         refresh=UNSD_REFRESH,
@@ -1756,7 +1762,7 @@ rule retrieve_unsd_sdmx_country:
     input:
         downloader="scripts/download_unsd_sdmx.py",
     output:
-        UNSD_SDMX_DIR + "/{unsd_area}.csv",
+        update(UNSD_SDMX_DIR + "/{unsd_area}.csv"),
     wildcard_constraints:
         unsd_area=r"[0-9]{3}",
     params:
@@ -1787,7 +1793,9 @@ rule build_base_energy_totals:
         ),
     output:
         energy_totals_base="resources/" + SECDIR + "energy_totals_base.csv",
-        unsd_export_path=[] if UNSD_SDMX else directory("data/demand/unsd/data/"),
+        unsd_export_path=(
+            [] if UNSD_SDMX else update(directory("data/demand/unsd/data/"))
+        ),
     script:
         "scripts/build_base_energy_totals.py"
 
@@ -2314,6 +2322,7 @@ rule build_base_industry_totals:  #default data
         unsd_sdmx_structure=UNSD_STRUCTURE,
         unsd_sdmx_data=UNSD_COUNTRY_FILES,
         unsd_helpers="scripts/unsd.py",
+        industrial_fuel_helpers="scripts/industrial_fuel_data.py",
         #os.path.dirname(snakemake.input["transactions_path"]) + "/demand/unsd/data/"
         #industrial_production_per_country="data/industrial_production_per_country.csv",
         unsd_export_path=[] if UNSD_SDMX else "data/demand/unsd/data/",
@@ -2323,6 +2332,15 @@ rule build_base_industry_totals:  #default data
         base_industry_totals="resources/"
         + SECDIR
         + "demand/base_industry_totals_{planning_horizons}.csv",
+        industrial_demand_by_commodity="resources/"
+        + SECDIR
+        + "demand/industrial_demand_by_commodity_{planning_horizons}.csv",
+        secondary_fuel_flows="resources/"
+        + SECDIR
+        + "demand/secondary_fuel_flows_{planning_horizons}.csv",
+        secondary_fuel_balance="resources/"
+        + SECDIR
+        + "demand/secondary_fuel_balance_{planning_horizons}.csv",
     threads: 1
     resources:
         mem_mb=1000,
@@ -2412,6 +2430,9 @@ rule build_industry_demand:  #default data
         industrial_energy_demand_per_node_by_subsector="resources/"
         + SECDIR
         + "demand/industrial_energy_demand_per_node_by_subsector_elec_s{simpl}_{clusters}_{planning_horizons}.csv",
+        non_energy_product_emissions="resources/"
+        + SECDIR
+        + "demand/non_energy_product_emissions_s{simpl}_{clusters}_{planning_horizons}.csv",
     threads: 1
     resources:
         mem_mb=1000,
