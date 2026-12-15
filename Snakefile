@@ -1504,7 +1504,8 @@ rule prepare_sector_network:
         ),
         non_energy_product_emissions=branch(
             sector_enable["industry"],
-            "resources/" + SECDIR
+            "resources/"
+            + SECDIR
             + "demand/non_energy_product_emissions_s{simpl}_{clusters}_{planning_horizons}.csv",
         ),
         industrial_demand_by_subsector=branch(
@@ -1792,7 +1793,9 @@ rule build_base_energy_totals:
         ),
     output:
         energy_totals_base="resources/" + SECDIR + "energy_totals_base.csv",
-        unsd_export_path=[] if UNSD_SDMX else update(directory("data/demand/unsd/data/")),
+        unsd_export_path=(
+            [] if UNSD_SDMX else update(directory("data/demand/unsd/data/"))
+        ),
     script:
         "scripts/build_base_energy_totals.py"
 
