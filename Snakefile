@@ -29,7 +29,7 @@ from download_unsd_sdmx import country_to_unsd_area
 from build_demand_profiles import get_load_paths_gegis
 from cost_year import read_available_cost_years, resolve_cost_year
 
-from data_inventory import resolve_databundle_sources
+from data_inventory import get_datasource_metadata, resolve_databundle_sources
 
 copy_default_files()
 

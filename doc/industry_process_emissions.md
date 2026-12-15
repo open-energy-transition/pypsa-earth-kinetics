@@ -93,16 +93,23 @@ https://www.nies.go.jp/gio/en/copyright/index.html
 
 ## Reproducing the Japan inventory
 
-Download the original NIES 2025 workbook:
+The Japan scenarios select the NIES 2025 edition (FY2023 data) through
+`sector.industry_process_emissions.national_inventory`:
 
-https://www.nies.go.jp/gio/en/archive/ghgdata/ua88o20000099t0j-att/L5-7gas_2025_gioweb_1.0.xlsx
+    data/demand/nies/2025/national_process_emissions.csv
 
-Generate the standardized input before running the Japan scenarios:
+The workflow retrieves the workbook from the
+[GIO archive](https://www.nies.go.jp/gio/en/archive/ghgdata/index.html)
+and generates the standardized CSV automatically. The dataset metadata
+and release are recorded in `configs/datasources_url_map.yaml`.
+The original workbook and generated CSV are not distributed with the repository.
 
-    python scripts/extract_japan_process_emissions.py /path/to/japan_inventory.xlsx data/demand/national_process_emissions.csv
+To generate the inventory independently, run:
 
-The generated CSV is not distributed with the repository.
-Its reproducibility has been verified against the original workbook.
+    snakemake -j 1 data/demand/nies/2025/national_process_emissions.csv
+
+Other national inventories can still be supplied through the same
+configuration option using a custom CSV path.
 
 Metal industry disaggregation follows Table 4-41 of the
 2025 National Greenhouse Gas Inventory Document of Japan.

@@ -5,8 +5,28 @@
 
 import argparse
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import pandas as pd
+from _helpers import content_retrieve
+from lxml import html
+
+
+def retrieve_inventory(archive_url, filename, output):
+    """Retrieve the selected workbook via the official GIO archive page."""
+    archive = html.parse(content_retrieve(archive_url))
+    links = {
+        urljoin(archive_url, href)
+        for href in archive.xpath("//a/@href")
+        if Path(urlsplit(href).path).name == filename
+    }
+    if len(links) != 1:
+        raise ValueError(
+            f"Expected one GIO archive entry for {filename}, found {len(links)}."
+        )
+
+    Path(output).parent.mkdir(parents=True, exist_ok=True)
+    Path(output).write_bytes(content_retrieve(links.pop()).getvalue())
 
 
 def extract_inventory(workbook):
@@ -40,7 +60,7 @@ def extract_inventory(workbook):
                     "reference_year": year,
                     "ipcc_code": code,
                     "emissions_tco2": float(rows[columns[0]].iloc[0]) * 1000,
-                    "source": "NIES National GHG Inventory 2025",
+                    "source": "Created based on The GHG Emissions Data of Japan (1990-2023), GIO, NIES, 2025",
                 }
             )
 

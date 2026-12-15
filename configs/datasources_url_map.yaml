@@ -524,6 +524,22 @@ source:
   license: CC BY 4.0
   license_link: https://www.worldpop.org/faq/
 
+- name: nies_ghg_inventory
+  long_name: The GHG Emissions Data of Japan
+  description: National greenhouse gas inventory published by the Greenhouse Gas Inventory Office of Japan (GIO), NIES. The 2025 edition contains fiscal-year data through FY2023.
+  tutorial: false
+  countries: JP
+  license: GIO Terms and Conditions of Use
+  license_link: https://www.nies.go.jp/gio/en/copyright/index.html
+  default_version: "2025"
+  versions:
+    "2025":
+      output: data/demand/nies/2025/inventory.xlsx
+      checksum: sha256:5333343888d63e6f936c7d1c5f269bcf90c7c939c77257e69b5ea050f020d930
+      url: https://www.nies.go.jp/gio/en/archive/ghgdata/index.html
+      filename: L5-7gas_2025_gioweb_1.0.xlsx
+  code_line: "[rules/retrieve.smk:retrieve_nies_inventory](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/rules/retrieve.smk)"
+
 - name: edgar
   long_name: EDGAR gridded fossil CO2 emissions dataset (v6.0), annual gridmaps for 1970-2018
   output: data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls

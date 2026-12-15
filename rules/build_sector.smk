@@ -605,6 +605,16 @@ rule build_base_industry_totals:  #default data
         "../scripts/build_base_industry_totals.py"
 
 
+rule build_nies_inventory:
+    input:
+        workbook=rules.retrieve_nies_inventory.output.workbook,
+        extractor="scripts/extract_japan_process_emissions.py",
+    output:
+        inventory="data/demand/nies/{nies_version}/national_process_emissions.csv",
+    shell:
+        "python {input.extractor:q} {input.workbook:q} {output.inventory:q}"
+
+
 USE_EDGAR_INDUSTRY = (
     config["sector"]["industry_process_emissions"]["method"] == "edgar"
     and not config["custom_data"]["industry_demand"]
