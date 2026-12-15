@@ -29,6 +29,8 @@ from download_unsd_sdmx import country_to_unsd_area
 from build_demand_profiles import get_load_paths_gegis
 from cost_year import read_available_cost_years, resolve_cost_year
 
+from data_inventory import resolve_databundle_sources
+
 copy_default_files()
 
 
@@ -59,6 +61,12 @@ if not config["enable"].get("retrieve_cost_data", True) and isinstance(
         file=sys.stderr,
     )
 
+
+config["databundles"] = resolve_databundle_sources(
+    config["databundles"],
+    config.get("dataset_versions", {}),
+    tutorial=config["tutorial"],
+)
 
 config.update({"git_commit": get_last_commit_message(".")})
 
