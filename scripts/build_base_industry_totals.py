@@ -190,9 +190,8 @@ if __name__ == "__main__":
         for element in element_list
     }
 
-    fuel_dict.update(dict.fromkeys(WASTE_FUELS, "waste"))
-
     if sdmx_structure:
+        fuel_dict.update(dict.fromkeys(WASTE_FUELS, "waste"))
         rows = prepare_demand_rows(
             Path(sdmx_structure).parent,
             countries,

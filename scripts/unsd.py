@@ -194,32 +194,6 @@ def select_industry(df):
     return rows
 
 
-INDUSTRY_TRANSACTIONS = {
-    "1211": "iron and steel",
-    "1213": "chemical and petrochemical",
-    "1214A": "non-ferrous metals",
-    "1214B": "non-metallic minerals",
-    "1214C": "transport equipment",
-    "1214D": "machinery",
-    "1214E": "mining and quarrying",
-    "1214F": "food and tobacco",
-    "1214G": "paper pulp and print",
-    "1214H": "wood and wood products",
-    "1214I": "construction",
-    "1214J": "textile and leather",
-    "1214O": "other",
-}
-
-
-def select_industry(df):
-    """Select disaggregated industrial consumption without sector totals."""
-    rows = df.loc[df.transaction_code.isin(INDUSTRY_TRANSACTIONS)].copy()
-
-    rows["Transaction"] = rows.transaction_code.map(INDUSTRY_TRANSACTIONS)
-
-    return rows
-
-
 def read_commodity_parents(structure_path):
     """Read the official UNSD commodity hierarchy."""
     root = ET.parse(structure_path).getroot()
@@ -243,14 +217,35 @@ def read_commodity_parents(structure_path):
 
 
 def reconcile_commodities(rows, parents):
-    """Remove descendants already represented by aggregate commodities."""
+    """Reconcile blended biofuels and other overlapping commodities."""
     rows = rows.reset_index(drop=True)
     discarded = set()
 
+    # UNSD Energy Questionnaire: the blended portion is included in both
+    # the fossil product and the total biofuel. Subtract the "of which"
+    # quantity from the fossil product before dropping duplicates.
+    blended_biofuels = {"5212": "5210", "5222": "5220"}
+
     for _, group in rows.groupby(["country", "transaction_code"]):
-        available = set(group.COMMODITY)
+        indices = group.reset_index().set_index("COMMODITY")["index"]
+        available = set(indices.index)
+
+        for blend, biofuel in blended_biofuels.items():
+            if blend not in available:
+                continue
+            parent = parents.get(blend)
+            blend_index = indices[blend]
+            if parent in available:
+                parent_index = indices[parent]
+                rows.at[parent_index, "Quantity_TWh"] -= rows.at[
+                    blend_index, "Quantity_TWh"
+                ]
+            if biofuel in available:
+                discarded.add(blend_index)
 
         for index, code in group.COMMODITY.items():
+            if code in blended_biofuels:
+                continue
             ancestor = parents.get(code)
             visited = set()
 
