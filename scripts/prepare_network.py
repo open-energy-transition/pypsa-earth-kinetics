@@ -99,7 +99,7 @@ def emission_extractor(
     Returns
     -------
     pd.Series
-        CO2 emission values (in kt CO2) of studied countries for the given year.
+        CO2 emission values (in t CO2) of studied countries for the given year.
     """
     emission_year = int(emission_year)
     df = pd.read_csv(emission_csv).set_index("country_code_a2")
@@ -121,6 +121,14 @@ def emission_extractor(
     country_codes = np.atleast_1d(country_names).tolist()
     available_countries = df.index.intersection(country_codes)
     emission_by_country = df.loc[available_countries, str(closest_year)]
+
+    missing_values = emission_by_country.index[emission_by_country.isna()]
+    if len(missing_values):
+        raise ValueError(
+            f"Missing EDGAR CO2 emissions for countries "
+            f"{missing_values.tolist()} in year {closest_year}."
+        )
+
     if emission_by_country.index.has_duplicates:
         duplicate_countries = emission_by_country.index[
             emission_by_country.index.duplicated()
@@ -133,8 +141,9 @@ def emission_extractor(
 
     missing_ccs = np.setdiff1d(country_codes, available_countries)
     if missing_ccs.size:
-        logger.warning(
-            f"The emission value for the following countries has not been found: {missing_ccs}"
+        raise ValueError(
+            "Missing EDGAR CO2 emissions for countries "
+            f"{missing_ccs.tolist()} in year {closest_year}."
         )
     if emission_by_country.empty:
         raise ValueError(
@@ -144,7 +153,7 @@ def emission_extractor(
             "Please check the emission data file, the requested base year, or the "
             "configured countries."
         )
-    return emission_by_country
+    return emission_by_country * 1e3
 
 
 def add_co2limit(n, annual_emissions, Nyears=1.0):
@@ -381,7 +390,9 @@ if __name__ == "__main__":
         if "Co2L" in o:
             m = re.findall(r"[0-9]*\.?[0-9]+$", o)
             if snakemake.params.co2["automatic_emission"]["enable"]:
-                country_names = n.buses.country.unique()
+                country_names = n.buses.loc[
+                    n.buses.carrier.isin(["AC", "DC"]), "country"
+                ].unique()
                 emission_year = snakemake.params.co2["automatic_emission"]["base_year"]
                 co2limit = emission_extractor(
                     snakemake.input.emissions, emission_year, country_names

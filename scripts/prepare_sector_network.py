@@ -1146,13 +1146,17 @@ def define_spatial(nodes: list, options: dict) -> SimpleNamespace:
     spatial.co2 = SimpleNamespace()
 
     if options["co2_network"]:
-        spatial.co2.nodes = nodes + " co2 stored"
+        spatial.co2.nodes = nodes + " co2 captured"
+        spatial.co2.sequestration = nodes + " co2 stored"
+        spatial.co2.injection = nodes + " CO2 sequestration"
         spatial.co2.locations = nodes
         spatial.co2.vents = nodes + " co2 vent"
         # spatial.co2.x = (n.buses.loc[list(nodes)].x.values,)
         # spatial.co2.y = (n.buses.loc[list(nodes)].y.values,)
     else:
-        spatial.co2.nodes = ["co2 stored"]
+        spatial.co2.nodes = ["co2 captured"]
+        spatial.co2.sequestration = ["co2 stored"]
+        spatial.co2.injection = ["CO2 sequestration"]
         spatial.co2.locations = ["Earth"]
         spatial.co2.vents = ["co2 vent"]
         # spatial.co2.x = (0,)
@@ -1375,6 +1379,9 @@ def add_biomass(n: pypsa.Network, costs: pd.DataFrame) -> None:
         efficiency2=-costs.at["gas", "CO2 intensity"],
         p_nom_extendable=True,
     )
+    names = n.links.index[n.links.carrier.eq("biogas to gas")]
+    n.links.loc[names, "sector"] = "fuel_supply"
+    n.links.loc[names, "subsector"] = "biogas_upgrading"
 
     if options["biomass_transport"]:
         # TODO add biomass transport costs
@@ -1551,23 +1558,13 @@ def add_co2(n: pypsa.Network, costs: pd.DataFrame, co2_network: bool) -> None:
         bus="co2 atmosphere",
     )
 
-    # this tracks CO2 stored, e.g. underground
+    # Captured CO2 is a transportable commodity, not a geological stock.
     n.add(
         "Bus",
         spatial.co2.nodes,
         location=spatial.co2.locations,
-        carrier="co2 stored",
-        # x=spatial.co2.x[0],
-        # y=spatial.co2.y[0],
+        carrier="co2 captured",
     )
-    """
-    co2_stored_x = n.buses.filter(like="co2 stored", axis=0).loc[:, "x"]
-    co2_stored_y = n.buses.loc[n.buses[n.buses.carrier == "co2
-    stored"].location].y.
-
-    n.buses[n.buses.carrier == "co2 stored"].x = co2_stored_x.values
-    n.buses[n.buses.carrier == "co2 stored"].y = co2_stored_y.values
-    """
 
     n.add(
         "Link",
@@ -1578,15 +1575,37 @@ def add_co2(n: pypsa.Network, costs: pd.DataFrame, co2_network: bool) -> None:
         efficiency=1.0,
         p_nom_extendable=True,
     )
+    names = n.links.index[n.links.carrier.eq("co2 vent")]
+    n.links.loc[names, "sector"] = "carbon_management"
+    n.links.loc[names, "subsector"] = "co2_release_to_atmosphere"
 
+    # Geological storage can receive CO2 only through an irreversible Link.
+    n.add(
+        "Bus",
+        spatial.co2.sequestration,
+        location=spatial.co2.locations,
+        carrier="co2 stored",
+    )
+    n.add(
+        "Link",
+        spatial.co2.injection,
+        bus0=spatial.co2.nodes,
+        bus1=spatial.co2.sequestration,
+        carrier="CO2 sequestration",
+        efficiency=1.0,
+        p_nom_extendable=True,
+        p_min_pu=0.0,
+    )
     n.add(
         "Store",
-        spatial.co2.nodes,
+        spatial.co2.sequestration,
         e_nom_extendable=True,
         e_nom_max=np.inf,
+        e_cyclic=False,
+        e_initial=0.0,
         capital_cost=options["co2_sequestration_cost"],
         carrier="co2 stored",
-        bus=spatial.co2.nodes,
+        bus=spatial.co2.sequestration,
     )
 
     if co2_network:
@@ -1788,6 +1807,23 @@ def _assign_sector_link_countries(n):
             "without country-specific buses in a multi-country network.",
             len(unresolved),
         )
+
+
+def _assign_sector_generator_metadata(n):
+    """Tag direct electricity Generator emissions, not upstream fuel supply."""
+    electricity_buses = n.buses.index[n.buses.carrier.isin(["AC", "DC", "low voltage"])]
+    emission_factor = n.generators.carrier.map(n.carriers.co2_emissions).fillna(0.0)
+    names = n.generators.index[
+        n.generators.bus.isin(electricity_buses) & emission_factor.ne(0)
+    ]
+    if names.empty:
+        return
+
+    n.generators.loc[names, "sector"] = "power_and_heat_generation"
+    n.generators.loc[names, "subsector"] = "power"
+    n.generators.loc[names, "country"] = n.generators.loc[names, "bus"].map(
+        lambda bus: _get_bus_country(n, bus)
+    )
 
 
 def _assign_sector_load_countries(n):
@@ -2141,6 +2177,43 @@ def add_shipping(
 def _normalize_industry_subsector(subsector: str) -> str:
     """Normalize industry subsector names for policy metadata."""
     return re.sub(r"[^a-z0-9]+", "_", subsector.lower()).strip("_")
+
+
+def add_non_energy_product_emissions(n: pypsa.Network, emissions_fn: str) -> None:
+    """Represent reported IPCC 2.D emissions as direct atmospheric releases.
+
+    Product-use emissions are national inventory flows, not concentrated
+    industrial process streams available for carbon capture.
+    """
+    emissions = pd.read_csv(emissions_fn, keep_default_na=False, na_values=[""])
+    if emissions.empty:
+        return
+    if emissions.country.duplicated().any():
+        raise ValueError("Duplicate countries in IPCC 2.D emissions.")
+    if not emissions.country.isin(n.buses.country).all():
+        raise ValueError("Unknown country in IPCC 2.D emissions.")
+
+    values = pd.to_numeric(emissions.emissions_tco2, errors="raise")
+    if (values.dropna() < 0).any() or not np.isfinite(values.dropna()).all():
+        raise ValueError("Invalid IPCC 2.D emissions.")
+
+    # Missing observations were reported during inventory preprocessing.
+    reported = values.loc[values.notna()]
+    if reported.empty:
+        return
+
+    reported.index = emissions.loc[reported.index, "country"]
+    names = reported.index + " non-energy product emissions"
+    n.add(
+        "Load",
+        names,
+        bus="co2 atmosphere",
+        carrier="non-energy product emissions",
+        p_set=-reported.to_numpy(dtype=float) / 8760,
+    )
+    n.loads.loc[names, "country"] = reported.index.to_numpy()
+    n.loads.loc[names, "sector"] = "industry_process_emissions"
+    n.loads.loc[names, "subsector"] = "non_energy_product_use"
 
 
 def add_industry(
@@ -3772,6 +3845,9 @@ def add_dac(n: pypsa.Network, costs: pd.DataFrame) -> None:
         p_nom_extendable=True,
         lifetime=costs.at["direct air capture", "lifetime"],
     )
+    names = n.links.index[n.links.carrier.eq("DAC")]
+    n.links.loc[names, "sector"] = "carbon_management"
+    n.links.loc[names, "subsector"] = "direct_air_capture"
 
 
 def add_services(
@@ -3925,65 +4001,130 @@ def add_services(
     )
 
 
+def _ensure_agriculture_fossil_supply(
+    n: pypsa.Network, costs: pd.DataFrame, fuel: str
+) -> None:
+    """Create missing commodity buses and prevent double-counted fuel supply CO2."""
+    fuel_spatial = getattr(spatial, fuel)
+    locations = pd.Series(fuel_spatial.locations, index=fuel_spatial.nodes)
+    missing = locations.index.difference(n.buses.index)
+
+    if fuel not in n.carriers.index:
+        n.add("Carrier", fuel)
+
+    # A commodity supply Generator must not duplicate emissions at final use.
+    # Preserve the emission factor of any unconverted electricity Generators.
+    supply_carrier = fuel
+    if n.carriers.at[fuel, "co2_emissions"] != 0:
+        supply = n.generators.index[
+            n.generators.carrier.eq(fuel) & n.generators.bus.isin(locations.index)
+        ]
+        other_generators = n.generators.index[n.generators.carrier.eq(fuel)].difference(
+            supply
+        )
+        if other_generators.empty:
+            n.carriers.loc[fuel, "co2_emissions"] = 0.0
+        else:
+            supply_carrier = f"{fuel} supply"
+            if supply_carrier not in n.carriers.index:
+                n.add("Carrier", supply_carrier)
+            n.generators.loc[supply, "carrier"] = supply_carrier
+
+    if missing.empty:
+        return
+
+    n.add("Bus", missing, location=locations.loc[missing], carrier=fuel)
+    n.add(
+        "Generator",
+        missing,
+        bus=missing,
+        carrier=supply_carrier,
+        p_nom_extendable=True,
+        marginal_cost=costs.at[fuel, "fuel"],
+    )
+    n.add(
+        "Store",
+        missing + " Store",
+        bus=missing,
+        carrier=fuel,
+        e_nom_extendable=True,
+        e_cyclic=True,
+    )
+
+
 def add_agriculture(
     n: pypsa.Network, costs: pd.DataFrame, nodal_energy_totals_fn: str
 ) -> None:
-    """
-    Add agriculture to the pypsa network.
+    """Represent agricultural final energy demand and fossil CO2 emissions.
 
-    Parameters
-    ----------
-    n: pypsa.Network
-        The PyPSA network to which agriculture technologies will be added
-    costs: pd.DataFrame
-        DataFrame containing cost information for agriculture technologies
-    nodal_energy_totals_fn: str
-        File path to the nodal energy totals data file
-
-    Returns
-    -------
-    None
+    Retain the reported fuel mix rather than introducing substitution
+    assumptions. Biomass uses the existing supply potentials; fossil CO2
+    is released at consumption, not counted again at commodity supply.
     """
     nodal_energy_totals = read_csv_nafix(
         nodal_energy_totals_fn,
         index_col=0,
         keep_default_na=False,
         na_values=[""],
-    )
+    ).loc[spatial.nodes]
+    countries = _country_for_nodes(n, spatial.nodes)
+    if countries.eq("").any():
+        raise ValueError("Missing country metadata for agricultural demand nodes.")
 
-    n.add(
-        "Load",
-        spatial.nodes,
-        suffix=" agriculture electricity",
-        bus=spatial.nodes,
-        carrier="agriculture electricity",
-        p_set=nodal_energy_totals.loc[spatial.nodes, "agriculture electricity"]
-        * 1e6
-        / 8760,
-    )
+    fossil_fuels = {"oil", "gas", "coal"}
+    for fuel in ("electricity", "oil", "gas", "coal", "biomass"):
+        carrier = f"agriculture {fuel}"
+        if carrier not in nodal_energy_totals and fuel in {"gas", "coal", "biomass"}:
+            # Older custom demand files need not contain the new fuel columns.
+            continue
+        demand = pd.to_numeric(nodal_energy_totals[carrier], errors="raise")
+        if not np.isfinite(demand).all() or demand.lt(0).any():
+            raise ValueError(f"Invalid annual demand for {carrier}.")
+        demand = demand * 1e6 / 8760
+        active = demand.index[demand.gt(0)]
 
-    n.add(
-        "Load",
-        spatial.nodes,
-        suffix=" agriculture oil",
-        bus=spatial.oil.nodes,
-        carrier="agriculture oil",
-        p_set=nodal_energy_totals.loc[spatial.nodes, "agriculture oil"] * 1e6 / 8760,
-    )
-    co2_by_node = (
-        nodal_energy_totals.loc[spatial.nodes, "agriculture oil"]
-        * 1e6
-        / 8760
-        * costs.at["oil", "CO2 intensity"]
-    )
+        if fuel == "electricity":
+            active = demand.index
+            buses = pd.Series(active, index=active)
+        else:
+            if len(active) and fuel in fossil_fuels:
+                _ensure_agriculture_fossil_supply(n, costs, fuel)
+            buses = getattr(spatial, fuel).df.loc[active, "nodes"]
+            if fuel == "biomass" and len(active):
+                if (
+                    not buses.isin(n.buses.index).all()
+                    or not n.buses.loc[buses, "carrier"].eq("solid biomass").all()
+                ):
+                    raise ValueError(
+                        "Agricultural biomass demand requires the biomass supply sector."
+                    )
 
-    _add_country_emission_loads(
-        n,
-        co2_by_node,
-        name="agriculture oil emissions",
-        carrier="oil emissions",
-        sector="agriculture",
-    )
+        if len(active):
+            names = active + f" {carrier}"
+            n.add(
+                "Load",
+                names,
+                bus=buses.to_numpy(),
+                carrier=carrier,
+                p_set=demand.loc[active].to_numpy(),
+            )
+            n.loads.loc[names, "country"] = countries.loc[active].to_numpy()
+            n.loads.loc[names, "sector"] = "agriculture"
+
+        if fuel in fossil_fuels:
+            emissions = (
+                demand.groupby(countries).sum() * costs.at[fuel, "CO2 intensity"]
+            )
+            names = emissions.index + f" {carrier} emissions"
+            n.add(
+                "Load",
+                names,
+                bus="co2 atmosphere",
+                carrier=f"{fuel} emissions",
+                p_set=-emissions.to_numpy(),
+            )
+            n.loads.loc[names, "country"] = emissions.index.to_numpy()
+            n.loads.loc[names, "sector"] = "agriculture"
 
 
 def normalize_by_country(df, droplevel=False, weights=None):
@@ -4863,6 +5004,10 @@ if __name__ == "__main__":
             industrial_demand_by_subsector_fn=snakemake.input.industrial_demand_by_subsector,
         )
 
+        add_non_energy_product_emissions(
+            n, snakemake.input.non_energy_product_emissions
+        )
+
     if options["ammonia"]["enable"]:
         add_ammonia(n, costs, industrial_demand_fn=snakemake.input.industrial_demand)
 
@@ -4951,6 +5096,7 @@ if __name__ == "__main__":
     sanitize_carriers(n, snakemake.config)
     sanitize_locations(n)
     _assign_sector_link_countries(n)
+    _assign_sector_generator_metadata(n)
     _assign_sector_load_countries(n)
 
     # Store annual heating energy targets for historical calibration.
