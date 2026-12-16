@@ -34,7 +34,11 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
-* Avoid logging raw geographic coordinates when reverse geocoding fails [PR #2214](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2214)
+* Preserve plant-specific fuel-efficiency corrections when updating the marginal costs of existing generators across planning horizons. [PR #2207](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2207)
+
+* Avoid logging raw geographic coordinates when reverse geocoding fails and allow system and control-flow exceptions to propagate [PR #2214](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2214)
+
+* Remove redundant onshore region loading in gas network preparation and simplify the offshore geometry validation callable [PR #2218](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2218)
 
 * Preserve zero-valued StorageUnit time series during network clustering by removing an obsolete PyPSA compatibility workaround [PR #2103](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2103)
 
@@ -47,6 +51,8 @@ This part of documentation collects descriptive release notes to capture the mai
 * Fix hydro inflow filtering before plant aggregation [PR #2129](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2129)
 
 * Fix country and carrier capacity limit constraints to use generators represented in the optimization model, exclude inactive generators from existing-capacity accounting, and fix the `include_existing` code path [PR #2110](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2110)
+
+* Fix planning horizon type handling when determining the previous investment horizon in myopic workflows [PR #2171](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2171)
 
 * Fix offshore connection length calculations during network simplification by preserving zero-weight AC connections and correctly accounting for HVDC links and lines [PR #2091](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2091)
 
@@ -145,6 +151,8 @@ This part of documentation collects descriptive release notes to capture the mai
 * Add alternate source for downloading World Port Index data [PR #2116](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2116)
 
 * Add plot of available cutout databundles to the documentation [PR #1986](https://github.com/pypsa-meets-earth/pypsa-earth/pull/1986)
+
+* Enhances CI stability by dropping unnecessary artifact download and downloading EDGAR data from temporary storage [PR #2212](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2212)
 
 # PyPSA-Earth 0.10.0
 
