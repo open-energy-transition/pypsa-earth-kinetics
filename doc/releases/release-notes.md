@@ -10,6 +10,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
+* Integrate LUT-Bioenergy to derive country- and planning-horizon-specific solid biomass and biogas resource potentials, with BAU and TSS scenarios, temporal interpolation and national resource allocation. Replace the former `sector.solid_biomass_potential` and `sector.biogas_potential` options with `sector.biomass_potential_scenario`. [PR #2203](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2203)
+
 * Add country-, sector-, and subsector-specific CO2 emission limits for sector-coupled models [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100)
 
 * Fix the alignment of heat demand, solar thermal availability and heat pump COP profiles with network snapshots at reduced temporal resolutions [PR #2184](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2184)
