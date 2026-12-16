@@ -4,9 +4,9 @@
 """
 Historical heating technology stock of Japan, FY2023.
 
-Builds the stock table defined in ``heating_stock.STOCK_COLUMNS`` from source
-files retrieved by ``retrieve_custom_dataset`` (listed in
-``data/custom_datasets/heating_stock/JP/sources.csv``):
+Builds the stock table defined in ``heating_stock.STOCK_COLUMNS`` from the
+source files registered in ``configs/datasources_url_map.yaml`` and referenced
+in ``data/custom_datasets/heating_stock/JP/sources.csv``:
 
 1. Units in use: from the MOE household CO2 survey where available, otherwise
    reconstructed from HPTCJ annual shipments with a survival curve.
@@ -16,7 +16,7 @@ files retrieved by ``retrieve_custom_dataset`` (listed in
 4. Regional and city-class rows for technologies covered by the survey.
 5. Residential final energy and useful heat by end use and fuel.
 
-Requires ``pdftotext`` (poppler-utils) on the PATH.
+Requires ``pdftotext`` (poppler) on the PATH to read the HPTCJ tables.
 """
 
 import logging
@@ -48,11 +48,9 @@ BOUNDS = ("value_num", "low_num", "high_num")
 
 # --- HPTCJ Data Book -------------------------------------------------------
 
-# Editions: edition -> file name (``retrieve_as`` in sources.csv)
-HPTCJ_EDITIONS = {
-    "2024": "hptcj_databook_2024.pdf",
-    "2025": "hptcj_databook_2025.pdf",
-}
+# Data inventory entry; its versions are the Data Book editions used.
+HPTCJ_DATASOURCE = "hptcj_databook"
+HPTCJ_EDITIONS = ("2024", "2025")
 
 # Shipment tables: PDF page -> (section, sector, multiplier to units)
 HPTCJ_SHIPMENT_PAGES = {
@@ -104,12 +102,13 @@ _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+|[-ー])"
 
 # --- MOE household CO2 survey ----------------------------------------------
 
-# FY2023 tables (e-Stat): table -> file name (``retrieve_as`` in sources.csv)
+# Tables: table -> data inventory entry, at survey version MOE_VERSION.
+MOE_VERSION = "FY2023"
 MOE_TABLES = {
-    "2-1": "moe_kateico2_fy2023_t2-1.xlsx",  # appliances in use per household
-    "2-3": "moe_kateico2_fy2023_t2-3.xlsx",  # year of manufacture (TV, fridge, AC)
-    "2-5": "moe_kateico2_fy2023_t2-5.xlsx",  # water heater type
-    "3-1": "moe_kateico2_fy2023_t3-1.xlsx",  # heating appliances in use
+    "2-1": "moe_household_co2_table_2_1",  # appliances in use per household
+    "2-3": "moe_household_co2_table_2_3",  # year of manufacture (TV, fridge, AC)
+    "2-5": "moe_household_co2_table_2_5",  # water heater type
+    "3-1": "moe_household_co2_table_3_1",  # heating appliances in use
 }
 # Tabulation numbers (集計No.) used: national, regions, city classes.
 MOE_LEVELS = {"1": "national", "2": "region", "5": "city_class"}
@@ -304,14 +303,15 @@ def _pdf_page_text(pdf, page):
     ).stdout
 
 
-def _source_file(raw_dir, name):
-    path = raw_dir / name
-    if not path.exists():
-        raise FileNotFoundError(
-            f"{path} not found. Run the rule retrieve_custom_dataset or download "
-            "it as listed in sources.csv (column retrieve_as)."
-        )
-    return path
+def _source_file(files, datasource, version):
+    """Path of a source file, from the files passed to ``build``."""
+    try:
+        return files[(datasource, version)]
+    except KeyError:
+        raise KeyError(
+            f"Source {datasource!r} version {version!r} is not referenced in "
+            "sources.csv (columns datasource and version)."
+        ) from None
 
 
 def _parse_hptcj_table(text):
@@ -353,7 +353,7 @@ def _parse_hptcj_table(text):
     return records
 
 
-def load_hptcj_shipments(raw_dir):
+def load_hptcj_shipments(files):
     """
     Annual domestic shipments from the HPTCJ Data Book, sections 9-13.
 
@@ -363,8 +363,8 @@ def load_hptcj_shipments(raw_dir):
     and only contributes years section 10 lacks.
     """
     rows = []
-    for edition, name in HPTCJ_EDITIONS.items():
-        pdf = _source_file(raw_dir, name)
+    for edition in HPTCJ_EDITIONS:
+        pdf = _source_file(files, HPTCJ_DATASOURCE, edition)
         for page, (section, sector, scale) in HPTCJ_SHIPMENT_PAGES.items():
             for label, unit, year, value in _parse_hptcj_table(
                 _pdf_page_text(pdf, page)
@@ -416,7 +416,7 @@ def load_hptcj_shipments(raw_dir):
     return df.sort_values(["sector", "technology", "unit", "fiscal_year"])[columns]
 
 
-def load_hptcj_end_use(raw_dir):
+def load_hptcj_end_use(files):
     """
     Residential energy per household by end use and fuel (HPTCJ section 7).
 
@@ -425,7 +425,7 @@ def load_hptcj_end_use(raw_dir):
     pd.DataFrame
         end_use, fuel, mcal_per_household (千kcal/世帯), source_id.
     """
-    pdf = _source_file(raw_dir, HPTCJ_EDITIONS[HPTCJ_END_USE["edition"]])
+    pdf = _source_file(files, HPTCJ_DATASOURCE, HPTCJ_END_USE["edition"])
     rows = []
     for line in _pdf_page_text(pdf, HPTCJ_END_USE["page"]).splitlines():
         # Chart labels may precede the row label on the same line.
@@ -451,7 +451,7 @@ def load_hptcj_end_use(raw_dir):
     return df
 
 
-def load_moe_tables(raw_dir):
+def load_moe_tables(files):
     """
     MOE household CO2 survey tables in ``MOE_TABLES``: national, regional and
     city-class rows.
@@ -465,8 +465,9 @@ def load_moe_tables(raw_dir):
         of households, sampling-weighted).
     """
     rows = []
-    for table, name in MOE_TABLES.items():
-        sheet = pd.read_excel(_source_file(raw_dir, name), header=None).fillna("")
+    for table, datasource in MOE_TABLES.items():
+        path = _source_file(files, datasource, MOE_VERSION)
+        sheet = pd.read_excel(path, header=None).fillna("")
         item = sheet.iloc[5].replace("", np.nan).ffill().fillna("")
         measure = sheet.iloc[7].replace("", np.nan).ffill().fillna("")
         for r in range(10, sheet.shape[0]):
@@ -495,12 +496,12 @@ def load_moe_tables(raw_dir):
     return pd.DataFrame(rows)
 
 
-def load_sources(raw_dir):
+def load_sources(files):
     """Load all source extracts, keyed by name."""
     return {
-        "hptcj_shipments": load_hptcj_shipments(raw_dir),
-        "hptcj_end_use": load_hptcj_end_use(raw_dir),
-        "moe_survey": load_moe_tables(raw_dir),
+        "hptcj_shipments": load_hptcj_shipments(files),
+        "hptcj_end_use": load_hptcj_end_use(files),
+        "moe_survey": load_moe_tables(files),
     }
 
 
@@ -825,16 +826,19 @@ def build_heat_production(sources, assumptions):
 # --- Entry point -----------------------------------------------------------
 
 
-def build(raw_dir, data_dir, output_dir):
+def build(files, data_dir, output_dir):
     """
-    Build the dataset from the source files in ``raw_dir`` and the committed
-    inputs in ``data_dir`` (``assumptions.csv``), writing to ``output_dir``:
+    Build the dataset from the source files and the inputs in ``data_dir``
+    (``assumptions.csv``), writing to ``output_dir``.
+
+    ``files`` maps (data inventory entry, version) to the local file path.
+    Outputs:
 
     - ``heating_stock.csv``: stock and capacity by technology and area.
     - ``heat_production.csv``: residential final energy and useful heat.
     - ``extracts/``: source tables as parsed, for inspection.
     """
-    sources = load_sources(raw_dir)
+    sources = load_sources(files)
     assumptions = load_assumptions(data_dir / "assumptions.csv")
 
     (output_dir / "extracts").mkdir(parents=True, exist_ok=True)

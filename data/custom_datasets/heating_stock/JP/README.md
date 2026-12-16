@@ -10,7 +10,7 @@ Methodology: `doc/japan_heating_stock.md`.
 
 | File | Content |
 |---|---|
-| `sources.csv` | Source register: edition, table, link, access date, licence, file to download |
+| `sources.csv` | Source register: edition, table, link, access date, licence; files retrieved are referenced by data inventory entry and version |
 | `assumptions.csv` | Lifetimes, unit ratings, efficiencies and other parameters |
 
 Built by `scripts/custom_datasets/heating_stock_jp.py` into
@@ -22,4 +22,5 @@ Built by `scripts/custom_datasets/heating_stock_jp.py` into
 | `heat_production.csv` | Residential final energy and useful heat by end use and fuel |
 | `extracts/` | Source tables as parsed |
 
-Requires `pdftotext` (poppler).
+Source files: entries `hptcj_databook` and `moe_household_co2_table_*` in
+`configs/datasources_url_map.yaml`. Requires `pdftotext` (poppler).

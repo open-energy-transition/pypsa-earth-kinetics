@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from custom_datasets import processor_modules, source_files
 
 solar_rooftop_config = config["sector"]["solar_rooftop"]
 if isinstance(solar_rooftop_config, dict):
@@ -458,9 +459,10 @@ CUSTOM_DATASETS = config.get("custom_datasets_retrieval", {})
 
 rule build_custom_dataset:
     input:
-        raw="data/custom_datasets/{dataset}/{country}/raw",
         sources="data/custom_datasets/{dataset}/{country}/sources.csv",
         assumptions="data/custom_datasets/{dataset}/{country}/assumptions.csv",
+        source_files=lambda w: source_files(w.dataset, w.country),
+        processors=lambda w: processor_modules(w.dataset, w.country),
     output:
         directory("resources/" + RDIR + "custom_datasets/{dataset}/{country}"),
     wildcard_constraints:

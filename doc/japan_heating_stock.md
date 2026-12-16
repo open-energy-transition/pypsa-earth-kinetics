@@ -10,15 +10,15 @@ SPDX-License-Identifier: CC-BY-4.0
 
 The Japan 2023 model reproduces historical heating fuel consumption,
 but its heating capacities are optimised rather than based on the
-installed stock. This dataset provides a reference stock for the
-historical heating capacity constraints (#72).
+installed stock. This dataset provides a reference stock for historical
+heating capacity constraints.
 
 ## Scope
 
 - Residential and services space and water heating, FY2023.
 - Data collection only; the model is not changed.
-- Not covered: district heat (#65), biomass supply (#68), spatial
-  allocation (#63) and solar thermal (#74).
+- Not covered: district heat, biomass supply, spatial allocation and solar
+  thermal.
 
 ## Workflow
 
@@ -36,19 +36,29 @@ custom_datasets_retrieval:
 snakemake -j1 build_custom_datasets
 ```
 
-1. `retrieve_custom_dataset` downloads the source files listed in
-   `data/custom_datasets/heating_stock/JP/sources.csv` into `raw/`.
-2. `build_custom_dataset` runs `scripts/custom_datasets/heating_stock_jp.py`
-   and writes `heating_stock.csv` and `heat_production.csv` to
+1. `retrieve_custom_dataset` downloads each source file registered in
+   `configs/datasources_url_map.yaml` (entries `hptcj_databook` and
+   `moe_household_co2_table_*`) and verifies its checksum.
+2. `build_custom_dataset` checks the checksums again, runs
+   `scripts/custom_datasets/heating_stock_jp.py` and writes
+   `heating_stock.csv` and `heat_production.csv` to
    `resources/custom_datasets/heating_stock/JP/`.
 
-Source files and derived data are not version-controlled. Requires
-`pdftotext` (poppler).
+A source file saved manually at its registered path is used without
+downloading. Source files and derived data are not version-controlled.
+Reading the HPTCJ tables requires `pdftotext` (poppler), which is not part
+of the PyPSA-Earth environment, as no installed library extracts PDF text:
+
+```bash
+conda install -c conda-forge poppler  # or: apt install poppler-utils
+```
 
 ## Sources
 
-Full register with editions, tables, links, access dates and licences:
-`data/custom_datasets/heating_stock/JP/sources.csv`.
+Register of all sources consulted, with editions, tables and access
+dates: `data/custom_datasets/heating_stock/JP/sources.csv`. URLs, versions,
+licences and checksums of the files retrieved are in
+`configs/datasources_url_map.yaml`.
 
 | Source | Application |
 |---|---|
@@ -102,8 +112,7 @@ shares are not used as heat production shares.
 and the 3 city classes in proportion to the survey's weighted units per
 household; services rows remain national. City class 3 (towns, villages
 and cities below 50,000) is a preliminary proxy for the model's rural
-heating. Alignment with the model's urban/rural definition, preserving
-national totals, belongs to #63.
+heating.
 
 **Heat production.** Residential final energy by end use and fuel from
 HPTCJ §7, multiplied by the number of households. Useful heat applies a
@@ -161,23 +170,16 @@ Findings:
   model's thermal capacity. Installed capacity, equipment used for
   heating (69% of air conditioners, MOE table 3-1), simultaneously
   available capacity and annual utilisation are different quantities;
-  no utilisation factor is applied. Suitable constraints are investigated
-  in #72 and #73, in coordination with the upstream heating and cooling
-  work in [PyPSA-Earth #1376](https://github.com/pypsa-meets-earth/pypsa-earth/pull/1376)
-  (reversible air conditioners, shared heating and cooling capacity).
+  no utilisation factor is applied.
 - **Oil boilers.** National totals agree, but the reference covers the
   residential sector only, while the model total includes services. The
   agreement does not imply agreement by sector.
 - **Gas boilers and resistive heaters.** The model is below the reference,
   although the reference covers residential space heating and storage
   water heaters only. Residential gas water heating is mostly supplied by
-  instantaneous water heaters, which are excluded. Before capacity
-  constraints are imposed (#72), the sectors, technologies and end uses
-  of both sides need to be matched.
-
-A generic, optional heating stock validation in PyPSA-Earth-Status is
-planned in
-[pypsa-earth-status-kinetics #16](https://github.com/open-energy-transition/pypsa-earth-status-kinetics/issues/16).
+  instantaneous water heaters, which are excluded. Capacity constraints
+  require the sectors, technologies and end uses of both sides to be
+  matched.
 
 ## Survey cross-check
 

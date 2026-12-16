@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from custom_datasets import source_for_file
 from retrieve_databundle_light import (
     datafiles_retrivedatabundle,
     get_best_bundles_in_snakemake,
@@ -249,14 +250,15 @@ if not config["custom_data"]["gas_network"]:
 
 
 rule retrieve_custom_dataset:
-    input:
-        sources="data/custom_datasets/{dataset}/{country}/sources.csv",
+    params:
+        source=lambda w, output: source_for_file(w.dataset, w.country, output[0]),
     output:
-        raw=directory("data/custom_datasets/{dataset}/{country}/raw"),
+        "data/custom_datasets/{dataset}/{country}/raw/{filename}",
     wildcard_constraints:
         dataset="[a-z_]+",
         country="[A-Z]{2}",
+        filename="[^/]+",
     log:
-        "logs/retrieve_custom_dataset/{dataset}_{country}.log",
+        "logs/retrieve_custom_dataset/{dataset}_{country}_{filename}.log",
     script:
         "../scripts/retrieve_custom_dataset.py"
