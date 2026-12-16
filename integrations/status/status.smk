@@ -62,32 +62,6 @@ def _status_run_name(validation_label):
     return run_name
 
 
-def _electricity_model_year():
-    snapshots = config.get("snapshots", {})
-
-    if isinstance(snapshots, dict):
-        start = snapshots.get("start")
-    else:
-        start = snapshots
-
-    if start is not None:
-        match = re.match(r"(\d{4})", str(start))
-
-        if match:
-            return int(match.group(1))
-
-    if len(STATUS_PLANNING_HORIZONS) == 1:
-        return int(STATUS_PLANNING_HORIZONS[0])
-
-    return STATUS_REFERENCE_YEAR
-
-
-if STATUS_ENABLED:
-    STATUS_ELECTRICITY_MODEL_YEAR = _electricity_model_year()
-    STATUS_ELECTRICITY_LABEL = _status_validation_label(STATUS_ELECTRICITY_MODEL_YEAR)
-    STATUS_ELECTRICITY_RUN_NAME = _status_run_name(STATUS_ELECTRICITY_LABEL)
-
-
 if STATUS_ENABLED:
     STATUS_ENVIRONMENT_FILE = Path(STATUS_REPOSITORY) / "envs/environment.yaml"
 
@@ -107,7 +81,8 @@ def _electricity_scenario_key(wildcards):
         f"elec_s{wildcards.simpl}_"
         f"{wildcards.clusters}_"
         f"ec_l{wildcards.ll}_"
-        f"{wildcards.opts}"
+        f"{wildcards.opts}_"
+        f"{wildcards.planning_horizons}"
     )
 
 
@@ -127,18 +102,28 @@ def electricity_status_outputs():
     if not STATUS_ENABLED:
         return []
 
-    return expand(
-        STATUS_RESULTS_ROOT
-        + "/{validation_label}/{run_name}/"
-        + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}/"
-        + "figures/grid_network.png",
-        validation_label=[STATUS_ELECTRICITY_LABEL],
-        run_name=[STATUS_ELECTRICITY_RUN_NAME],
-        simpl=config["scenario"]["simpl"],
-        clusters=config["scenario"]["clusters"],
-        ll=config["scenario"]["ll"],
-        opts=config["scenario"]["opts"],
-    )
+    outputs = []
+
+    for planning_horizon in STATUS_PLANNING_HORIZONS:
+        validation_label = _status_validation_label(planning_horizon)
+        run_name = _status_run_name(validation_label)
+
+        scenario = dict(config["scenario"])
+        scenario["planning_horizons"] = [planning_horizon]
+
+        outputs.extend(
+            expand(
+                STATUS_RESULTS_ROOT
+                + "/{validation_label}/{run_name}/"
+                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}/"
+                + "figures/grid_network.png",
+                validation_label=[validation_label],
+                run_name=[run_name],
+                **scenario,
+            )
+        )
+
+    return outputs
 
 
 def sector_status_outputs():
@@ -211,14 +196,14 @@ if STATUS_ENABLED:
                 "results/"
                 + RDIR
                 + "networks/"
-                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}.nc"
+                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}.nc"
             ),
             status_environment=STATUS_ENVIRONMENT_MARKER,
         output:
             validation_result=(
                 STATUS_RESULTS_ROOT
                 + "/{validation_label}/{run_name}/"
-                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}/"
+                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}/"
                 + "figures/grid_network.png"
             ),
         params:
@@ -239,7 +224,7 @@ if STATUS_ENABLED:
                 "logs/"
                 + RDIR
                 + "validation/{validation_label}/{run_name}/"
-                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}.log"
+                + "elec_s{simpl}_{clusters}_ec_l{ll}_{opts}_{planning_horizons}.log"
             ),
         script:
             "run_status_validation.py"
