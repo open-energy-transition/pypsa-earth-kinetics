@@ -296,10 +296,13 @@ def _pdf_page_text(pdf, page):
             "-c conda-forge poppler` or `apt install poppler-utils`)."
         )
     return subprocess.run(
-        ["pdftotext", "-layout", "-f", str(page), "-l", str(page), str(pdf), "-"],
+        [
+            *("pdftotext", "-layout", "-enc", "UTF-8"),
+            *("-f", str(page), "-l", str(page), str(pdf), "-"),
+        ],
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
     ).stdout
 
 
