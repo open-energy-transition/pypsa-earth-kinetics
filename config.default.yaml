@@ -729,6 +729,12 @@ custom_data:
   export_ports: false # If "True" then a custom .csv file must be placed in "data/custom/export_ports.csv"
   airports: false # If "True" then a custom .csv file must be placed in "data/custom/airports.csv". Data format for aiports must be in the format of the airports.csv file in the data folder.
 
+# ------------------- Custom dataset retrieval -------------------
+custom_datasets_retrieval:
+  enable: false # if true, `build_custom_datasets` retrieves and processes the datasets below
+  datasets: # dataset -> list of countries; inputs in data/custom_datasets/{dataset}/{country}/
+    heating_stock: [] # historical heating equipment stock, e.g. ["JP"]
+
 # ------------------- Brownfield capacities -------------------
 existing_capacities:
   grouping_years_power: [1960, 1965, 1970, 1975, 1980, 1985, 1990, 1995, 2000, 2005, 2010, 2015, 2020, 2025, 2030]

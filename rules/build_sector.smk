@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from custom_datasets import processor_modules, source_files
 
 solar_rooftop_config = config["sector"]["solar_rooftop"]
 if isinstance(solar_rooftop_config, dict):
@@ -451,6 +452,37 @@ rule move_hardcoded_files_temp:
         "resources/" + SECDIR + "energy_totals.csv",
     shell:
         "cp -a data/temp_hard_coded/. resources"
+
+
+CUSTOM_DATASETS = config.get("custom_datasets_retrieval", {})
+
+
+rule build_custom_dataset:
+    input:
+        sources="data/custom_datasets/{dataset}/{country}/sources.csv",
+        assumptions="data/custom_datasets/{dataset}/{country}/assumptions.csv",
+        source_files=lambda w: source_files(w.dataset, w.country),
+        processors=lambda w: processor_modules(w.dataset, w.country),
+    output:
+        directory("resources/" + RDIR + "custom_datasets/{dataset}/{country}"),
+    wildcard_constraints:
+        dataset="[a-z_]+",
+        country="[A-Z]{2}",
+    log:
+        "logs/" + RDIR + "build_custom_dataset/{dataset}_{country}.log",
+    script:
+        "../scripts/build_custom_dataset.py"
+
+
+rule build_custom_datasets:
+    input:
+        [
+            "resources/" + RDIR + f"custom_datasets/{dataset}/{country}"
+            for dataset, countries in CUSTOM_DATASETS.get("datasets", {}).items()
+            for country in countries
+        ]
+        if CUSTOM_DATASETS.get("enable", False)
+        else [],
 
 
 rule build_ammonia_production:
