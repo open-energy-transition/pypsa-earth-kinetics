@@ -474,8 +474,7 @@ sector:
     waste: waste
   keep_existing_capacities: true
 
-  extendable_carriers:
-    Link: []
+  extendable_powerplant_links: []
 
   marginal_cost_storage: 0
 
