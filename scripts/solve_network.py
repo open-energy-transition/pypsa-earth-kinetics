@@ -1570,7 +1570,7 @@ def add_waste_generation_constraint(n, snapshots):
 
 
 def add_historical_heat_fuel_constraints(n, snapshots):
-    """Preserve historical heating fuel consumption and direct solar heat."""
+    """Constrain annual decentral heating fuel inputs and solar heat output."""
     targets = n.meta.get("historical_heat_fuel_targets", {})
 
     if not targets:
@@ -1578,13 +1578,18 @@ def add_historical_heat_fuel_constraints(n, snapshots):
 
     weights = n.snapshot_weightings.generators.loc[snapshots]
 
-    if not np.isclose(weights.sum(), 8760):
+    if not np.isfinite(weights).all() or (weights <= 0).any():
+        raise ValueError("Invalid snapshot weights for historical heating calibration.")
+
+    if not any(np.isclose(weights.sum(), hours) for hours in (8760, 8784)):
         raise ValueError("Historical heating calibration requires a full year.")
 
     weights = weights.rename_axis("snapshot").to_xarray()
 
     bus_country = n.buses.location.map(n.buses.country)
-    bus_country = bus_country.replace("", np.nan).fillna(n.buses.country)
+    bus_country = bus_country.replace("", np.nan).fillna(
+        n.buses.country.replace("", np.nan)
+    )
 
     patterns = {
         "electricity": r"(?:air|ground) heat pump$|resistive heater$",
@@ -1606,21 +1611,22 @@ def add_historical_heat_fuel_constraints(n, snapshots):
                         & n.generators.carrier.str.endswith("solar thermal")
                         & n.generators.bus.map(bus_country).eq(country)
                     ]
-                    dispatch = n.model["Generator-p"]
+                    variable = "Generator-p"
                 else:
                     assets = n.links.index[
                         sector_links & n.links.carrier.str.contains(patterns[fuel])
                     ]
-                    dispatch = n.model["Link-p"]
+                    variable = "Link-p"
 
                 if assets.empty:
                     if target > 0:
                         raise ValueError(
-                            f"Missing heating assets: {country}, {sector}, {fuel}"
+                            f"Missing historical heating assets: {country}, {sector}, {fuel}"
                         )
                     continue
 
-                energy = (dispatch.loc[snapshots, assets] * weights).sum()
+                dispatch = n.model[variable].loc[snapshots, assets]
+                energy = (dispatch * weights).sum()
 
                 n.model.add_constraints(
                     energy == target * 1e6,

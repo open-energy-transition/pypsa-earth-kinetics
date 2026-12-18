@@ -55,6 +55,10 @@ renewable:
 
 
 sector:
+  heat_end_use_shares:
+  enforce_historical_heat_fuel_mix: false
+  district_heating:
+    use_purchased_heat: false
   extendable_powerplant_links: [H2 Fuel Cell, H2 turbine, biomass EOP]
 
 solving:

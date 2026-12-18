@@ -286,6 +286,7 @@ sector:
 
 
   # ------------------- Heat sector -------------------
+  heat_end_use_shares: data/demand/heat_end_use_shares.csv
   district_heating:
     use_purchased_heat: true
     potential: 0.3 #maximum fraction of urban demand which can be supplied by district heating
