@@ -301,9 +301,16 @@ aggregation over regularly spaced intervals.
 
 ## Validation status
 
-The 2030 sector pre-network was successfully generated with
-100 clusters and 168-hour temporal resolution.
+Both the 2023 and 2030 annual overnight scenarios were successfully
+optimized with 100 spatial clusters and three-hour temporal resolution
+(2,920 snapshots representing 8,760 hours).
 
-This confirms successful network construction, but does not
-constitute validation of the optimized results or annual
-energy conservation.
+In 2023, historical heating fuel constraints were satisfied within
+0.28 MWh. Residential oil consumption differed from the revised UNSD
+reference by approximately 0.06%.
+
+Historical heating technology stocks and prospective deployment remain
+follow-up activities. Myopic optimization has not been validated.
+
+See [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58)
+for the detailed results.

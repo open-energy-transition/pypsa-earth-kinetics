@@ -10,6 +10,16 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
+* Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
+
+* Reconstruct useful heating demand from sector- and fuel-specific final energy shares [PR #2186](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2186).
+
+* Distinguish purchased heat from direct geothermal and solar thermal heat [PR #2188](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2188).
+
+* Introduce optional historical heating fuel mix constraints and preserve calibration metadata in myopic workflows [PR #2189](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2189).
+
+* Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
+
 * Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
 * Introduce inventory-based industrial process emissions and calibrate the Japan scenarios using the NIES 2025 national inventory (FY2023 data), with industry-specific projections for future planning horizons [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58), [upstream PR #2197](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2197)
@@ -39,6 +49,8 @@ This part of documentation collects descriptive release notes to capture the mai
 * Add option to fill missing hydro technologies [PR #1989](https://github.com/pypsa-meets-earth/pypsa-earth/pull/1989)
 
 **Minor Changes and bug-fixing**
+
+* Avoid applying unrelated fallback exchange rates to load shedding costs [PR #2232](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2232).
 
 
 * Fix the mapping of solid biomass power plants to the biomass carrier to prevent existing generation capacities from being excluded [PR #2172](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2172)

@@ -116,8 +116,12 @@ in TWh, with UNSD SDMX and base year 2023:
 Oil, gas and biomass totals include both heating and
 non-heating consumption.
 
-The Japan-specific heating shares change the end-use allocation
-without changing the total consumption of each fuel.
+Heating shares alone change the end-use allocation without changing
+total consumption by fuel. The differences between DEFAULT and JP result
+from removing exogenous fuel switching from oil to electricity.
+
+The table reports an intermediate calibration using an earlier UNSD SDMX
+data snapshot.
 
 ## Network-level check
 
@@ -139,11 +143,19 @@ not establish the correctness of total useful heat demand.
 - The data represent final energy, not useful heat.
 - Existing electric heating and its conversion to useful heat
   require further investigation.
-- District heating shares have not yet been calibrated for Japan.
-- Validation covers demand preprocessing and the 2023 annual
-  pre-network, but not optimization with the revised shares.
+- District heating calibration remains a follow-up activity
+  ([issue #65](https://github.com/open-energy-transition/pypsa-earth-kinetics/issues/65)).
+- The intermediate checks above concern demand preprocessing and network
+  preparation. The revised calibration has subsequently been validated
+  through annual optimization.
 
 ## Updated heating calibration
+
+The aggregate `space to water heat share` in `fuel_shares.csv` belongs
+to the legacy heating allocation. Where available, the sector- and
+fuel-specific shares in `heat_end_use_shares.csv` take precedence in
+useful heat demand reconstruction. The aggregate ratio of 0.4136 is
+retained as an assumption for deriving residential biomass heating shares.
 
 For the revised end-use allocation and useful heat demand
 reconstruction, see
