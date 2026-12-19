@@ -51,10 +51,21 @@ if config["enable"].get("retrieve_databundle", True):
         if not bundles:
             continue
 
+        source_versions = {
+            name: {
+                "version": config["databundles"][name]["source_version"],
+                "url": config["databundles"][name]["urls"]["direct"],
+                "checksum": config["databundles"][name]["source_checksum"],
+            }
+            for name in bundles
+            if "source_version" in config["databundles"][name]
+        }
+
         rule:
             name:
                 f"retrieve_databundle_{category}"
             params:
+                **({"source_versions": source_versions} if source_versions else {}),
                 tutorial=config["tutorial"],
                 bundles_to_download=bundles,
                 hydrobasins_level=config["renewable"]["hydro"]["hydrobasins_level"],
@@ -262,3 +273,24 @@ rule retrieve_custom_dataset:
         "logs/retrieve_custom_dataset/{dataset}_{country}_{filename}.log",
     script:
         "../scripts/retrieve_custom_dataset.py"
+
+
+rule retrieve_nies_inventory:
+    input:
+        extractor="scripts/extract_japan_process_emissions.py",
+    output:
+        workbook="data/demand/nies/{nies_version}/inventory.xlsx",
+    params:
+        metadata=lambda wc: get_datasource_metadata(
+            "nies_ghg_inventory", version=wc.nies_version
+        ),
+    wildcard_constraints:
+        nies_version="2025",
+    run:
+        from data_inventory import verify_checksum
+        from extract_japan_process_emissions import retrieve_inventory
+
+        retrieve_inventory(
+            params.metadata["url"], params.metadata["filename"], output.workbook
+        )
+        verify_checksum(output.workbook, params.metadata["checksum"])
