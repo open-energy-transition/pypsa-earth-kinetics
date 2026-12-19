@@ -55,6 +55,7 @@ import pypsa
 import requests
 import yaml
 from currency_converter import CurrencyConverter
+from data_inventory import get_datasource_metadata
 from fake_useragent import UserAgent
 
 PYPSA_V1 = bool(re.match(r"^1\.\d", pypsa.__version__))
@@ -84,29 +85,18 @@ CONFIG_DEFAULT_PATH = os.path.join(BASE_DIR, "config.default.yaml")
 YAML_INVENTORY_PATH = os.path.join(BASE_DIR, "configs", "datasources_url_map.yaml")
 
 
-def get_datasource_url(dataset_name: str, yaml_path: str = YAML_INVENTORY_PATH) -> str:
-    """
-    Map a dataset dataset_name into a corersponding URL.
-
-    Parameters
-    ----------
-    dataset_name : str
-        The dataset's "name" key in the yaml inventory.
-    yaml_path : str
-        Path to the yaml inventory.
-
-    Returns
-    -------
-    str
-        A url string for a requested dataset.
-    """
-    with open(yaml_path) as f:
-        dataset_url = {s["name"]: s["url"] for s in yaml.safe_load(f)["source"]}
-
-    if dataset_name not in dataset_url:
-        raise KeyError(f"No entry named '{dataset_name}' found in {yaml_path}")
-
-    return dataset_url[dataset_name]
+def get_datasource_url(
+    dataset_name: str,
+    yaml_path: str = YAML_INVENTORY_PATH,
+    *,
+    version: str | None = None,
+) -> str:
+    """Return the URL of the requested or default dataset version."""
+    metadata = get_datasource_metadata(
+        dataset_name, version=version, yaml_path=yaml_path
+    )
+    url = metadata["url"]
+    return url[-1] if isinstance(url, list) else url
 
 
 def check_config_version(config: dict, fp_config: str = CONFIG_DEFAULT_PATH) -> None:
@@ -1968,7 +1958,13 @@ def get_conv_factors(sector: str) -> dict:
             "Aviation gasoline": 0.01230,
             "Biodiesel": 0.01022,
             "Natural gas liquids": 0.01228,
+            "Natural Gas Liquids": 0.01228,
+            "Other oil products n.e.c.": 0.0118044444,
+            "White spirit and special boiling point industrial spirits": 0.0120021667,
             "Biogasoline": 0.007444,
+            "Other liquid biofuels": 27.4 / 3600,  # UNSD IRES default NCV
+            "Of which: biogasoline": 0.007444,
+            "Of which: biodiesel": 0.01022,
             "Bitumen": 0.01117,
             "Fuel oil": 0.01122,
             "Liquefied petroleum gas (LPG)": 0.01313,
@@ -2059,6 +2055,9 @@ def aggregate_fuels(sector: str) -> tuple[list[str], ...]:
         "Gasoline-type jet fuel",  ##
         "Paraffin waxes",  ##
         "Natural gas liquids",  #
+        "Natural Gas Liquids",
+        "Other oil products n.e.c.",
+        "White spirit and special boiling point industrial spirits",
         "Other kerosene",
     ]
 
@@ -2067,6 +2066,9 @@ def aggregate_fuels(sector: str) -> tuple[list[str], ...]:
         "Fuelwood",  #
         "Biogases",
         "Biogasoline",  #
+        "Other liquid biofuels",
+        "Of which: biogasoline",
+        "Of which: biodiesel",
         "Biodiesel",  #
         "Charcoal",  #
         "Black Liquor",  #
@@ -2602,6 +2604,33 @@ def get_linetype_by_voltage_and_country(
         key=lambda candidate: abs(float(candidate) - float(v_nom)),
     )
     return mapping[voltage]
+
+
+def waste_country_value(value, country, countries, year=None, required=True):
+    """Resolve a non-negative annual waste parameter by country and year."""
+    import math
+
+    if isinstance(value, dict):
+        value = value.get(country)
+    elif value is not None and len(countries) != 1:
+        raise ValueError(
+            "Waste parameters must be country-specific in multi-country models."
+        )
+
+    if isinstance(value, dict):
+        value = value.get(year, value.get(str(year)))
+
+    if value is None:
+        if required:
+            raise ValueError(
+                f"Missing waste parameter for {country}, planning horizon {year}."
+            )
+        return None
+
+    value = float(value)
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("Annual waste parameters must be finite and non-negative.")
+    return value
 
 
 def cutout_overwrite_guard(cutout_dir: str, tutorial: bool) -> Callable:

@@ -54,7 +54,19 @@ renewable:
       hydrobasins: data/hydrobasins_hydroshare/africa-geoglows-atlite.shp
 
 
+sector:
+  heat_end_use_shares:
+  enforce_historical_heat_fuel_mix: false
+  district_heating:
+    use_purchased_heat: false
+  extendable_powerplant_links: [H2 Fuel Cell, H2 turbine, biomass EOP]
+
 solving:
   solver:
     name: glpk
     options: glpk-default
+
+
+demand_data:
+  unsd_source: "legacy" # Options: "legacy" (archived UNdata exports), "sdmx" (UNSD SDMX API).
+  unsd_max_year_gap: 0 # Maximum lookback in years for missing base-year observations (SDMX only). 0 requires exact-year data.
