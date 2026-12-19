@@ -10,7 +10,25 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
+* Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
+
+* Reconstruct useful heating demand from sector- and fuel-specific final energy shares [PR #2186](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2186).
+
+* Distinguish purchased heat from direct geothermal and solar thermal heat [PR #2188](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2188).
+
+* Introduce optional historical heating fuel mix constraints and preserve calibration metadata in myopic workflows [PR #2189](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2189).
+
+* Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
+
+* Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
+
+* Introduce inventory-based industrial process emissions and calibrate the Japan scenarios using the NIES 2025 national inventory (FY2023 data), with industry-specific projections for future planning horizons [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58), [upstream PR #2197](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2197)
+
+* Represent industrial and municipal waste separately from biomass, including industrial subsector demand, direct final consumption, country-specific annual supply limits, CO2 emissions, and optional minimum electricity generation targets. [PR #2173](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2173)
+
 * Add country-, sector-, and subsector-specific CO2 emission limits for sector-coupled models [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100)
+
+* Introduce structured dataset versioning in the data inventory, configurable version selection through `dataset_versions`, and checksum-verified downloads. DemandCast is the first dataset supporting explicit version selection and separate storage paths for each release. [upstream PR #2213](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2213)
 
 * Fix the alignment of heat demand, solar thermal availability and heat pump COP profiles with network snapshots at reduced temporal resolutions [PR #2184](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2184)
 
@@ -32,6 +50,23 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
+* Avoid applying unrelated fallback exchange rates to load shedding costs [PR #2232](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2232).
+
+
+* Fix the mapping of solid biomass power plants to the biomass carrier to prevent existing generation capacities from being excluded [PR #2172](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2172)
+
+* Fix planning horizon type handling when determining the previous investment horizon in myopic workflows [PR #2171](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2171)
+
+* Fix sectoral demand profile normalization for unequal snapshot durations [PR #2170](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2170)
+
+* Fix bidirectional electricity distribution losses and preserve final electricity demand when accounting for distribution efficiency [PR #2169](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2169)
+
+* Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
+
+* Prevent double counting of non-electric rail energy in road transport demand profiles [PR #2145](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2145)
+
+* Fix road transport energy-to-service conversion using configured technology efficiencies and scenario-specific vehicle shares [PR #2146](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2146)
+
 * Preserve plant-specific fuel-efficiency corrections when updating the marginal costs of existing generators across planning horizons. [PR #2207](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2207)
 
 * Avoid logging raw geographic coordinates when reverse geocoding fails and allow system and control-flow exceptions to propagate [PR #2214](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2214)
@@ -48,9 +83,10 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Fix hydro inflow filtering before plant aggregation [PR #2129](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2129)
 
+* Make capacity expansion of sector-coupled electricity generation technologies configurable through `sector.extendable_powerplant_links`, preserving existing default behaviour [PR #2175](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2175)
+
 * Fix country and carrier capacity limit constraints to use generators represented in the optimization model, exclude inactive generators from existing-capacity accounting, and fix the `include_existing` code path [PR #2110](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2110)
 
-* Fix planning horizon type handling when determining the previous investment horizon in myopic workflows [PR #2171](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2171)
 
 * Fix offshore connection length calculations during network simplification by preserving zero-weight AC connections and correctly accounting for HVDC links and lines [PR #2091](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2091)
 
