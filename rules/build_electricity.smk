@@ -145,6 +145,11 @@ rule base_network:
         country_shapes=rules.build_shapes.output.country_shapes,
         offshore_shapes=rules.build_shapes.output.offshore_shapes,
         custom_line_types="data/custom_line_types.csv",
+        link_overrides=lambda wildcards: (
+            [config["base_network"]["link_overrides"]]
+            if config["base_network"].get("link_overrides")
+            else []
+        ),
     output:
         network="networks/" + RDIR + "base.nc",
     log:
@@ -259,7 +264,9 @@ rule build_demand_profiles:
         load=branch(
             config["load_options"].get("source", "gegis") in ["gegis", "ssp"],
             get_load_paths_gegis("data", config),
-            "data/demand/forecasts_on_historical_period.parquet",
+            config["databundles"][
+                "demandcast_tutorial" if config["tutorial"] else "demandcast_full"
+            ]["output"][0],
         ),
         #gadm_shapes="resources/" + RDIR + "shapes/MAR2.geojson",
         #using this line instead of the following will test updated gadm shapes for MA.
@@ -390,6 +397,7 @@ rule process_cost_data:
 
 rule add_electricity:
     params:
+        waste=config["sector"].get("waste", {}),
         countries=config["countries"],
         output_currency=config["costs"]["output_currency"],
         fill_values=config["costs"]["fill_values"],
