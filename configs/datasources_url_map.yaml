@@ -779,3 +779,91 @@ source:
   code_line: "[retrieve_ammonia_dataset:download_ammonia_production_data](https://github.com/pypsa-meets-earth/pypsa-earth/blob/main/scripts/retrieve_ammonia_dataset.py#L15)"
   license: Public Domain (U.S. Government Work)
   license_link: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
+
+- name: hptcj_databook
+  long_name: Heat Pump & Thermal Storage System Data Book, Heat Pump & Thermal Storage Technology Center of Japan (HPTCJ)
+  description: "Annual data book on heat pumps and thermal storage in Japan: domestic shipments of residential and commercial heating appliances, water heaters and air conditioners (original sources JRAIA and METI Current Production Statistics), and residential and services energy consumption by end use and fuel. Used to reconstruct the historical heating equipment stock of Japan. Optional source, retrieved only when the heating_stock custom dataset is enabled for JP."
+  tutorial: false
+  countries: Japan
+  origin_url: https://www.hptcj.or.jp/download/
+  code_line: "[heating_stock_jp](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/scripts/custom_datasets/heating_stock_jp.py)"
+  license: All rights reserved; quoting or reprinting data requires prior application to HPTCJ, with attribution. Source files and derived data are not redistributed.
+  license_link: https://www.hptcj.or.jp/policy/
+  default_version: "2025"
+  versions:
+    "2024":
+      output: data/custom_datasets/heating_stock/JP/raw/hptcj_databook_2024.pdf
+      url: https://www.hptcj.or.jp/download/assets/pdf/DataBook_2024.pdf
+      checksum: md5:03a79359ff86a47dde2eff3d0f7bdf13
+    "2025":
+      output: data/custom_datasets/heating_stock/JP/raw/hptcj_databook_2025.pdf
+      url: https://www.hptcj.or.jp/download/assets/datebook2025.pdf
+      checksum: md5:db1f0f7111ea0aee7e8284fbcb8b0984
+
+- name: moe_household_co2_table_2_1
+  long_name: Survey on CO2 emissions from households, Table 2-1 (appliances in use per household), Ministry of the Environment of Japan (MOE)
+  description: "Statistical survey on CO2 emissions from the residential sector, national, regional and city-class tables: number of appliances in use per household. Used to check the reconstructed room air conditioner stock of Japan. Optional source, retrieved only when the heating_stock custom dataset is enabled for JP."
+  tutorial: false
+  countries: Japan
+  origin_url: https://www.env.go.jp/earth/ondanka/ghg/kateiCO2tokei.html
+  code_line: "[heating_stock_jp](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/scripts/custom_datasets/heating_stock_jp.py)"
+  license: Public Data License 1.0 (MOE); e-Stat Terms of Use, compatible with CC BY 4.0 (cite the source and state modifications)
+  license_link: https://www.e-stat.go.jp/terms-of-use
+  default_version: FY2023
+  versions:
+    FY2023:
+      output: data/custom_datasets/heating_stock/JP/raw/moe_kateico2_fy2023_t2-1.xlsx
+      release_date: "2025-06-25"
+      url: https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040277707&fileKind=4
+      checksum: md5:31cfe796ec6d42e8bdd4cf567e395078
+
+- name: moe_household_co2_table_2_3
+  long_name: Survey on CO2 emissions from households, Table 2-3 (year of manufacture of appliances), Ministry of the Environment of Japan (MOE)
+  description: "Statistical survey on CO2 emissions from the residential sector: year of manufacture of televisions, refrigerators and air conditioners. Used to check the survival assumptions of the reconstructed heating equipment stock of Japan. Optional source, retrieved only when the heating_stock custom dataset is enabled for JP."
+  tutorial: false
+  countries: Japan
+  origin_url: https://www.env.go.jp/earth/ondanka/ghg/kateiCO2tokei.html
+  code_line: "[heating_stock_jp](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/scripts/custom_datasets/heating_stock_jp.py)"
+  license: Public Data License 1.0 (MOE); e-Stat Terms of Use, compatible with CC BY 4.0 (cite the source and state modifications)
+  license_link: https://www.e-stat.go.jp/terms-of-use
+  default_version: FY2023
+  versions:
+    FY2023:
+      output: data/custom_datasets/heating_stock/JP/raw/moe_kateico2_fy2023_t2-3.xlsx
+      release_date: "2025-06-25"
+      url: https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040277709&fileKind=4
+      checksum: md5:bc525cd19068587cd9206dd9c3f670a4
+
+- name: moe_household_co2_table_2_5
+  long_name: Survey on CO2 emissions from households, Table 2-5 (water heater type), Ministry of the Environment of Japan (MOE)
+  description: "Statistical survey on CO2 emissions from the residential sector: share of households by water heater type. Used for the residential water heater stock of Japan. Optional source, retrieved only when the heating_stock custom dataset is enabled for JP."
+  tutorial: false
+  countries: Japan
+  origin_url: https://www.env.go.jp/earth/ondanka/ghg/kateiCO2tokei.html
+  code_line: "[heating_stock_jp](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/scripts/custom_datasets/heating_stock_jp.py)"
+  license: Public Data License 1.0 (MOE); e-Stat Terms of Use, compatible with CC BY 4.0 (cite the source and state modifications)
+  license_link: https://www.e-stat.go.jp/terms-of-use
+  default_version: FY2023
+  versions:
+    FY2023:
+      output: data/custom_datasets/heating_stock/JP/raw/moe_kateico2_fy2023_t2-5.xlsx
+      release_date: "2025-06-25"
+      url: https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040277711&fileKind=4
+      checksum: md5:e9b0744d6d9e4ef0ba4c775b92fabc16
+
+- name: moe_household_co2_table_3_1
+  long_name: Survey on CO2 emissions from households, Table 3-1 (heating appliances in use per household), Ministry of the Environment of Japan (MOE)
+  description: "Statistical survey on CO2 emissions from the residential sector, national, regional and city-class tables: number of heating appliances in use per household. Used for the residential space heating stock of Japan. Optional source, retrieved only when the heating_stock custom dataset is enabled for JP."
+  tutorial: false
+  countries: Japan
+  origin_url: https://www.env.go.jp/earth/ondanka/ghg/kateiCO2tokei.html
+  code_line: "[heating_stock_jp](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/scripts/custom_datasets/heating_stock_jp.py)"
+  license: Public Data License 1.0 (MOE); e-Stat Terms of Use, compatible with CC BY 4.0 (cite the source and state modifications)
+  license_link: https://www.e-stat.go.jp/terms-of-use
+  default_version: FY2023
+  versions:
+    FY2023:
+      output: data/custom_datasets/heating_stock/JP/raw/moe_kateico2_fy2023_t3-1.xlsx
+      release_date: "2025-06-25"
+      url: https://www.e-stat.go.jp/stat-search/file-download?statInfId=000040277713&fileKind=4
+      checksum: md5:78c956485d62c6228e24ff7e5bd6bcad
