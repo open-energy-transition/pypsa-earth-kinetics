@@ -18,11 +18,32 @@ import numpy as np
 import pandas as pd
 from _helpers import BASE_DIR, aggregate_fuels, get_conv_factors, read_csv_nafix
 from googledrivedownloader import download_file_from_google_drive as download_gdrive
-from unsd import WASTE_FUELS, prepare_demand_rows, select_sector
+from unsd import WASTE_FUELS, convert_to_twh, prepare_demand_rows, select_sector
 
 _logger = logging.getLogger(__name__)
 
 pd.options.mode.chained_assignment = None
+
+
+def aggregate_non_energy_uses(rows, fuel_groups):
+    """Aggregate observed non-energy consumption by carrier in TWh.
+
+    Material inputs must retain their original fuel identity. A missing
+    transaction is not evidence that a country's non-energy use is zero.
+    """
+    totals = pd.Series(
+        np.nan, index=[f"non energy {fuel}" for fuel in fuel_groups], dtype=float
+    )
+    if rows.empty:
+        return totals
+
+    for fuel, commodities in fuel_groups.items():
+        values = rows.loc[rows.Commodity.isin(commodities), "Quantity_TWh"]
+        totals[f"non energy {fuel}"] = (
+            values.sum(skipna=False) if not values.empty else 0.0
+        )
+
+    return totals.round(4)
 
 
 def calc_sector(sector):
@@ -32,35 +53,34 @@ def calc_sector(sector):
 
         if "transaction_code" in df_co.columns:
             df_sector = select_sector(df_co, sector)
-        else:
-            if sector == "navigation":
-                df_sector = df_co.loc[
-                    (df_co["Commodity - Transaction"].str.lower().str.contains(sector))
-                    | (
-                        df_co["Commodity - Transaction"]
-                        .str.lower()
-                        .str.contains("marine bunkers")
-                    )
-                ]
+        elif sector == "navigation":
+            df_sector = df_co.loc[
+                (df_co["Commodity - Transaction"].str.lower().str.contains(sector))
+                | (
+                    df_co["Commodity - Transaction"]
+                    .str.lower()
+                    .str.contains("marine bunkers")
+                )
+            ]
 
-            elif sector == "non energy use":
-                df_sector = df_co.loc[
-                    (df_co["Transaction"].str.lower().str.contains(sector))
-                    | (
-                        df_co["Transaction"]
-                        .str.replace("-", " ")
-                        .str.replace("uses", "use")
-                        .str.lower()
-                        .str.contains(sector)
-                    )
-                ]
-            elif sector == "other energy":
-                df_sector = df_co.loc[df_co["Transaction"].isin(other_energy)]
-            else:
-                df_sector = df_co.loc[
-                    df_co["Commodity - Transaction"].str.lower().str.contains(sector)
-                ]
-                # assert df_yr[df_yr["Commodity - Transaction"].str.contains(sector)]["Unit"].unique() == 'Metric tons,  thousand', "Not all quantities have the expected unit: {}".format(expected_unit)
+        elif sector == "non energy use":
+            df_sector = df_co.loc[
+                (df_co["Transaction"].str.lower().str.contains(sector))
+                | (
+                    df_co["Transaction"]
+                    .str.replace("-", " ")
+                    .str.replace("uses", "use")
+                    .str.lower()
+                    .str.contains(sector)
+                )
+            ]
+        elif sector == "other energy":
+            df_sector = df_co.loc[df_co["Transaction"].isin(other_energy)]
+        else:
+            df_sector = df_co.loc[
+                df_co["Commodity - Transaction"].str.lower().str.contains(sector)
+            ]
+            # assert df_yr[df_yr["Commodity - Transaction"].str.contains(sector)]["Unit"].unique() == 'Metric tons,  thousand', "Not all quantities have the expected unit: {}".format(expected_unit)
 
         if df_sector.empty:
             if sector == "consumption by households":
@@ -86,7 +106,8 @@ def calc_sector(sector):
                 energy_totals_base.at[country, "agriculture electricity"] = np.nan
                 energy_totals_base.at[country, "agriculture oil"] = np.nan
                 energy_totals_base.at[country, "agriculture biomass"] = np.nan
-                # energy_totals_base.at[country, "electricity rail"] = np.nan
+                energy_totals_base.at[country, "agriculture gas"] = np.nan
+                energy_totals_base.at[country, "agriculture coal"] = np.nan
 
             elif sector == "rail":
                 energy_totals_base.at[country, "total rail"] = np.nan
@@ -106,45 +127,15 @@ def calc_sector(sector):
 
         else:
             if "Quantity_TWh" not in df_sector.columns:
-                index_mass = df_sector["Unit"] == "Metric tons,  thousand"
-                mass_factors = df_sector.loc[index_mass, "Commodity"].map(
-                    fuels_conv_toTWh
+                # Preserve the legacy error for unknown mass or volume factors.
+                mass_or_volume = df_sector.Unit.isin(
+                    ["Metric tons,  thousand", "Cubic metres, thousand"]
                 )
-                if mass_factors.isna().any():
-                    missing = df_sector.loc[index_mass, "Commodity"][
-                        mass_factors.isna()
-                    ].unique()
+                missing = df_sector.loc[mass_or_volume, "Commodity"]
+                missing = missing.loc[missing.map(fuels_conv_toTWh).isna()].unique()
+                if len(missing):
                     raise KeyError(f"Missing fuel conversion factors: {missing}")
-
-                df_sector.loc[index_mass, "Quantity_TWh"] = (
-                    df_sector.loc[index_mass, "Quantity"] * mass_factors
-                )
-
-                index_energy = df_sector[
-                    df_sector["Unit"] == "Kilowatt-hours, million"
-                ].index
-                df_sector.loc[index_energy, "Quantity_TWh"] = df_sector.loc[
-                    index_energy
-                ].apply(lambda x: x["Quantity"] / 1e3, axis=1)
-
-                index_energy_TJ = df_sector[df_sector["Unit"] == "Terajoules"].index
-                df_sector.loc[index_energy_TJ, "Quantity_TWh"] = df_sector.loc[
-                    index_energy_TJ
-                ].apply(lambda x: x["Quantity"] / 3600, axis=1)
-
-                index_volume = df_sector["Unit"] == "Cubic metres, thousand"
-                volume_factors = df_sector.loc[index_volume, "Commodity"].map(
-                    fuels_conv_toTWh
-                )
-                if volume_factors.isna().any():
-                    missing = df_sector.loc[index_volume, "Commodity"][
-                        volume_factors.isna()
-                    ].unique()
-                    raise KeyError(f"Missing fuel conversion factors: {missing}")
-
-                df_sector.loc[index_volume, "Quantity_TWh"] = (
-                    df_sector.loc[index_volume, "Quantity"] * volume_factors
-                )
+                df_sector = convert_to_twh(df_sector, fuels_conv_toTWh)
 
             sectors_dfs[sector] = df_sector.copy()
 
@@ -301,7 +292,10 @@ def calc_sector(sector):
                     df_sector[df_sector.Commodity.isin(coal_fuels)].Quantity_TWh.sum(),
                     4,
                 )
-                # energy_totals_base.at[country, "electricity rail"] = round(df_house[(df_house.Commodity=="Electricity")].Quantity_TWh.sum(), 4)
+                energy_totals_base.at[country, "agriculture gas"] = round(
+                    df_sector[df_sector.Commodity.isin(gas_fuels)].Quantity_TWh.sum(),
+                    4,
+                )
 
             elif sector == "rail":
                 energy_totals_base.at[country, "total rail"] = round(
@@ -380,34 +374,8 @@ def calc_sector(sector):
                     4,
                 )
             elif sector == "non energy use":
-                if snakemake.params.shift_coal_to_elec:
-                    condition = (df_sector.Commodity == "Electricity") | (
-                        df_sector.Commodity.isin(coal_fuels)
-                    )
-                else:
-                    condition = df_sector.Commodity == "Electricity"
-
-                energy_totals_base.at[country, "non energy electricity"] = round(
-                    df_sector[condition].Quantity_TWh.sum(), 4
-                )
-
-                energy_totals_base.at[country, "non energy oil"] = round(
-                    df_sector[df_sector.Commodity.isin(oil_fuels)].Quantity_TWh.sum(), 4
-                )
-                energy_totals_base.at[country, "non energy biomass"] = round(
-                    df_sector[
-                        df_sector.Commodity.isin(biomass_fuels)
-                    ].Quantity_TWh.sum(),
-                    4,
-                )
-                energy_totals_base.at[country, "non energy gas"] = round(
-                    df_sector[df_sector.Commodity.isin(gas_fuels)].Quantity_TWh.sum(),
-                    4,
-                )
-                energy_totals_base.at[country, "non energy heat"] = round(
-                    df_sector[df_sector.Commodity.isin(heat)].Quantity_TWh.sum(),
-                    4,
-                )
+                totals = aggregate_non_energy_uses(df_sector, non_energy_fuels)
+                energy_totals_base.loc[country, totals.index] = totals
             else:
                 print("wrong sector")
 
@@ -423,13 +391,12 @@ if __name__ == "__main__":
             planning_horizons=2030,
         )
 
+    countries = snakemake.params.countries
+    year = snakemake.params.base_year
+    fuels_conv_toTWh = get_conv_factors("industry")
     sdmx_structure = getattr(snakemake.input, "unsd_sdmx_structure", None)
 
     if sdmx_structure:
-        countries = snakemake.params.countries
-        year = snakemake.params.base_year
-        fuels_conv_toTWh = get_conv_factors("industry")
-
         df_yr = prepare_demand_rows(
             Path(sdmx_structure).parent,
             countries,
@@ -522,13 +489,6 @@ if __name__ == "__main__":
         # Remove all iso2 conversions for some country names that are identified with more than one country.
         df = df[~df.country.str.contains(",", na=False)].reset_index(drop=True)
 
-        # Create a dictionary with all the conversion factors from ktons or m3 to TWh based on https://unstats.un.org/unsd/energy/balance/2014/05.pdf
-        fuels_conv_toTWh = get_conv_factors("industry")
-
-        # Fetch country list and demand base year from the config file
-        year = snakemake.params.base_year
-        countries = snakemake.params.countries
-
         # Filter for the year and country
         df_yr = df[df.Year == year]
         df_yr = df_yr[df_yr.country.isin(countries)]
@@ -548,6 +508,17 @@ if __name__ == "__main__":
         heat,
         electricity,
     ) = aggregate_fuels("industry")
+
+    non_energy_fuels = {
+        "electricity": electricity,
+        "oil": oil_fuels,
+        "biomass": biomass_fuels,
+        "gas": gas_fuels,
+        "coal": coal_fuels,
+        "heat": heat,
+    }
+    for fuel in non_energy_fuels:
+        energy_totals_base[f"non energy {fuel}"] = np.nan
 
     for sector in ("residential", "services", "agriculture", "other"):
         energy_totals_base[f"{sector} waste"] = 0.0

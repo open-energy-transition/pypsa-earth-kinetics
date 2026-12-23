@@ -161,7 +161,7 @@ co2:
   emission_price: 0. # [currency/tCO2]; active via Ep wildcard
   automatic_emission: # derive co2.limit from historical emission data instead of the value above
     enable: false
-    base_year: 1990  # any year from 1970 to 2018
+    base_year: 1990  # any year from 1970 to 2025
   budget:            # year-by-year reduction trajectory; used in all sector-coupled runs
     enable: false
     override_co2opt: true
@@ -184,7 +184,7 @@ demand_data:
   unsd_source: "sdmx" # Options: "legacy", "sdmx".
   unsd_max_year_gap: 0 # Require exact base-year observations.
   base_year: 2023
-  other_industries: false # Whether or not to include industries that are not specified. some countries have has exaggerated numbers, check carefully.
+  other_industries: true # Whether or not to include industries that are not specified. some countries have has exaggerated numbers, check carefully.
   aluminium_year: 2019 # Year of the aluminium demand data specified in `data/AL_production.csv`
 
 # ------------------- Brownfield capacities -------------------

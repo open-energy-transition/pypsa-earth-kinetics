@@ -10,6 +10,12 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
+* Separate captured CO2 from permanent geological sequestration and improve sectoral CO2 constraint accounting [PR #2220](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2220), [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Account separately for non-energy product-use CO2 emissions [PR #2222](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2222), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Preserve industrial fuel identities and reported secondary fuel balances [PR #2225](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2225), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
 * Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
 
 * Reconstruct useful heating demand from sector- and fuel-specific final energy shares [PR #2186](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2186).
@@ -50,6 +56,14 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
+* Update the model's EDGAR inventory to the IEA-EDGAR 1970–2025 workbook and correct units for automatically derived CO2 limits [PR #2130](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2130), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Preserve fuel identity in non-energy consumption [PR #2221](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2221), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Preserve agricultural fuel demand and associated CO2 emissions [PR #2223](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2223), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Use reported UNSD calorific values when available and reuse cached SDMX observations [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
 * Avoid applying unrelated fallback exchange rates to load shedding costs [PR #2232](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2232).
 
 
@@ -61,7 +75,7 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Fix bidirectional electricity distribution losses and preserve final electricity demand when accounting for distribution efficiency [PR #2169](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2169)
 
-* Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
+* Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160), [KINETICS PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
 
 * Prevent double counting of non-electric rail energy in road transport demand profiles [PR #2145](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2145)
 
