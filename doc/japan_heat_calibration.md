@@ -27,6 +27,7 @@ counting between direct fuel consumption and heating technologies.
 | [MOE household CO2 survey, FY2023](https://www.env.go.jp/earth/ondanka/kateico2tokei/energy/detail/05/), figure 2-46, page 69 | Residential space heating technology distribution |
 | [MOE household CO2 survey, FY2023](https://www.env.go.jp/earth/ondanka/kateico2tokei/energy/detail/07/), figure 2-117, page 105 | Residential water heating technology distribution |
 | [UNSD Energy Statistics](https://data.un.org/) | National final energy consumption by sector and commodity |
+| [Japan heating and cooling reference data](japan_heating_reference_data.md) | Heat pump COPs and heater efficiencies |
 | [Japan demand growth rates](japan_growth_rates.md) | Projection of final energy consumption |
 
 The HPTCJ figures are based on the EDMC Energy and Economic
@@ -95,49 +96,60 @@ The UNSD-based calibration uses the following FY2023 totals:
 
 | Fuel | Final energy (TWh) |
 |---|---:|
-| Electricity | 302.2405 |
-| Gas | 93.5878 |
-| Oil | 91.7346 |
+| Electricity | 288.2835 |
+| Gas | 98.5998 |
+| Oil | 89.7059 |
 | Heat | 0.7668 |
-| Total used for scaling | 488.3297 |
+| Total used for scaling | 477.3560 |
+
+Oil comprises gas oil and diesel, kerosene, LPG, kerosene-type jet fuel
+and fuel oil. Heat comprises purchased heat and direct geothermal and
+solar thermal heat. Fuelwood and industrial waste are reported
+separately as biomass and waste.
 
 LPG consumption, already included in the oil total, amounts
-to 11.4120 TWh.
+to 10.3773 TWh (790.35 kt at 0.01313 TWh/kt).
 
 The scaling factor and gas allocation are:
 
-    scale = 488.3297 * 0.137 / 27.5
-    gas_fraction = 93.5878 / (93.5878 + 11.4120)
+    scale = 477.3560 * 0.137 / 27.5
+    gas_fraction = 98.5998 / (98.5998 + 10.3773)
 
 HPTCJ gas intensities include both city gas and LPG.
 They are therefore redistributed between the model gas
 and oil categories:
 
-    electricity_space = 4.7 * scale / 302.2405
-    electricity_water = 2.0 * scale / 302.2405
+    electricity_space = 4.7 * scale / 288.2835
+    electricity_water = 2.0 * scale / 288.2835
 
-    gas_space = 7.1 * gas_fraction * scale / 93.5878
-    gas_water = 11.2 * gas_fraction * scale / 93.5878
+    gas_space = 7.1 * gas_fraction * scale / 98.5998
+    gas_water = 11.2 * gas_fraction * scale / 98.5998
 
     oil_space = (
         12.8 + 7.1 * (1 - gas_fraction)
-    ) * scale / 91.7346
+    ) * scale / 89.7059
 
     oil_water = (
         7.6 + 11.2 * (1 - gas_fraction)
-    ) * scale / 91.7346
+    ) * scale / 89.7059
 
-Coal is excluded from this heating reconstruction.
-Services biomass heating shares are set to zero as
-a modelling assumption.
+Services coal (about 1.4 TWh of coke oven coke) is added to
+services electricity when `sector.coal.shift_to_elec` is enabled,
+as in the Japan scenarios, and therefore receives the electricity
+end-use shares.
+
+Services biomass heating shares are set to zero. UNSD reports
+13.8 TWh of fuelwood in services, whereas the MAFF woody biomass
+survey records about 0.6 TWh of wood used by commercial and public
+facilities. The UNSD quantity is therefore not attributed to heating.
 
 ## Conversion to useful heat
 
 The effective electrical heating efficiency accounts for
 the combination of heat pumps and resistive heating.
 
-The MOE FY2023 survey reports the following equipment shares
-for space heating:
+The MOE FY2023 survey reports the share of households by most-used
+heating device. For electric space heating:
 
 | Technology | Share (%) |
 |---|---:|
@@ -147,7 +159,7 @@ for space heating:
 | Electric storage heaters | 0.7 |
 | Electric floor heating | 0.8 |
 
-For water heating:
+For electric water heating:
 
 | Technology | Share (%) |
 |---|---:|
@@ -160,41 +172,50 @@ are calculated as:
     hp_space = 39.4 / (39.4 + 7.2 + 16.4 + 0.7 + 0.8)
     hp_water = 16.8 / (16.8 + 7.6)
 
-The calibration adopts the following representative
-conversion efficiencies and coefficients of performance:
-
-| Technology | Efficiency or COP |
-|---|---:|
-| Space heating heat pump | 2.341 |
-| Water heating heat pump | 2.921 |
-| Resistive heating | 0.90 |
-| Gas boiler | 0.97 |
-| Oil boiler | 0.90 |
-| Biomass boiler | 0.82 |
-
-These are calibration assumptions. Their independent
-technology-specific source attribution remains to be completed.
-
-The effective electrical heating efficiency is calculated
-using a weighted harmonic mean:
+Each household is counted once, by its main device. The fractions
+therefore approximate shares of heat delivered rather than shares
+of electricity consumed, and the effective electrical heating
+efficiency is calculated as a weighted harmonic mean:
 
     efficiency = 1 / (
         hp_fraction / heat_pump_cop
         + (1 - hp_fraction) / resistive_efficiency
     )
 
+The calibration adopts the following seasonal conversion
+efficiencies and coefficients of performance. Sources are listed in
+[japan_heating_reference_data.md](japan_heating_reference_data.md).
+
+| Technology | Space heating | Water heating | Basis |
+|---|---:|---:|---|
+| Heat pump (COP) | 2.8 | 2.5 | Annual room air conditioner COP 2.8–3.6; EcoCute rated 3.25, measured system COP about 2.0 |
+| Resistive heating | 1.0 | 0.76 | Direct room heaters; storage water heaters with standing losses |
+| Gas, residential and services | 0.85 | 0.78 | Gross calorific value, consistent with UNSD natural gas in terajoules |
+| Oil, residential | 0.95 | 0.86 | Net calorific value; open-flue kerosene heaters, FF heaters and water heaters |
+| Oil, services | 0.86 | 0.86 | Net calorific value; boilers and water heaters |
+| Biomass | 0.82 | 0.82 | Representative boiler efficiency |
+
+Gas space heating combines FF heaters (0.82) and open-flue fan heaters.
+Water heating uses the energy-code default seasonal efficiencies for
+heaters of unspecified type: 0.782 for gas, including LPG, and 0.813 for
+kerosene, both on a gross basis. For oil, these are converted to a net
+basis with net-to-gross ratios of 0.914 (LPG) and 0.937 (kerosene),
+consistently with the net conversion factors applied to UNSD oil
+products, and weighted by HPTCJ water heating consumption
+(LPG 453, kerosene 283 thousand kcal per household):
+
+    oil_water_efficiency = (
+        453 * 0.782 / 0.914 + 283 * 0.813 / 0.937
+    ) / (453 + 283)
+
 This gives:
 
-    electricity_space_efficiency = 1.442330164478328
-    electricity_water_efficiency = 1.7188062037106508
+    electricity_space_efficiency = 1.646608
+    electricity_water_efficiency = 1.459330
 
-The same effective efficiencies are applied to residential
+The same effective electrical efficiencies are applied to residential
 and services heating due to the lack of a separate services
 technology distribution.
-
-The calculation treats equipment shares as proxies for
-useful heat production shares. This is an approximation,
-not a directly observed production mix.
 
 ## Calibration parameters
 
@@ -203,13 +224,13 @@ The resulting parameters are stored in
 
 | Sector | Fuel | Space share | Water share | Space efficiency | Water efficiency |
 |---|---|---:|---:|---:|---:|
-| Residential | Electricity | 0.164576 | 0.059869 | 1.442330 | 1.718806 |
-| Residential | Gas | 0.166749 | 0.658794 | 0.97 | 0.97 |
-| Residential | Oil | 0.495024 | 0.381505 | 0.90 | 0.90 |
+| Residential | Electricity | 0.164576 | 0.059869 | 1.646608 | 1.459330 |
+| Residential | Gas | 0.166749 | 0.658794 | 0.85 | 0.78 |
+| Residential | Oil | 0.495024 | 0.381505 | 0.95 | 0.860226 |
 | Residential | Biomass | 0.310200 | 0.439800 | 0.82 | 0.82 |
-| Services | Electricity | 0.037831 | 0.016098 | 1.442330 | 1.718806 |
-| Services | Gas | 0.164502 | 0.259496 | 0.97 | 0.97 |
-| Services | Oil | 0.359916 | 0.233831 | 0.90 | 0.90 |
+| Services | Electricity | 0.038771 | 0.016498 | 1.646608 | 1.459330 |
+| Services | Gas | 0.154936 | 0.244407 | 0.85 | 0.78 |
+| Services | Oil | 0.357251 | 0.229749 | 0.86 | 0.86 |
 | Services | Biomass | 0.000000 | 0.000000 | 0.82 | 0.82 |
 
 The CSV retains the full numerical precision.
@@ -262,6 +283,11 @@ The constraints apply to:
 - Biomass input to biomass boilers.
 - Direct solar thermal generation.
 
+Decentral gas, oil and biomass boilers in calibrated countries then use
+the sector-specific efficiencies implied by the end-use shares
+(useful heat divided by final heating energy), so that the constrained
+fuel inputs supply the reconstructed useful heat.
+
 Annual energy is calculated using snapshot weightings.
 The historical constraints require a full 8,760-hour year.
 
@@ -284,33 +310,51 @@ aggregation over regularly spaced intervals.
 
 ## Limitations
 
-- FY2023 end-use shares are retained for future demand projections.
+- FY2023 end-use shares and efficiencies are retained for future demand
+  projections; changes in the heating equipment stock are not reflected
+  in the 2030 useful heat demand.
 - Fiscal-year reference data are applied to calendar-year simulations.
-- Equipment prevalence is used as a proxy for useful heat production shares.
-- Representative COPs and boiler efficiencies require independent source attribution.
+- Most-used device shares approximate, but do not measure, heat delivered
+  by heat pumps and resistive heaters.
 - Residential electrical heating efficiencies are also applied to services.
 - Biomass heating allocations are assumptions rather than observed end-use shares.
-- Services coal heating is excluded from the reconstruction.
+- Services coal is represented as electricity.
+- Services purchased heat is zero in UNSD, although heat supply companies
+  sold about 2.6 TWh of heat in FY2023.
 - Purchased heat and direct renewable heat use national commodity shares.
 - Direct geothermal generation profiles and capacities are reconstructed,
   rather than derived from observed plant-level data.
 - Historical fuel constraints calibrate annual consumption, not installed
   heating capacities or individual technology production shares.
-- Independent validation of useful heat demand, technology production,
-  installed thermal capacity and heat pump performance remains necessary.
 
-## Validation status
+## Useful heat demand
 
-Both the 2023 and 2030 annual overnight scenarios were successfully
-optimized with 100 spatial clusters and three-hour temporal resolution
-(2,920 snapshots representing 8,760 hours).
+Reconstructed useful heat demand for Japan, in TWh:
 
-In 2023, historical heating fuel constraints were satisfied within
-0.28 MWh. Residential oil consumption differed from the revised UNSD
-reference by approximately 0.06%.
+| Year | Residential | Services | Total |
+|---|---:|---:|---:|
+| 2023 | 250.1 | 103.2 | 353.2 |
+| 2030 | 232.8 | 91.9 | 324.7 |
 
-Historical heating technology stocks and prospective deployment remain
-follow-up activities. Myopic optimization has not been validated.
+Final energy is preserved by sector and fuel. Varying each efficiency
+across its sourced range (space heating COP 2.3–3.6, water heating COP
+2.0–3.25, gas water heating 0.70–0.84, other efficiencies by up to
+±0.06) gives a 2023 range of 329–378 TWh. The space heating COP and the
+gas water heating efficiency have the largest individual effects
+(about ±7 TWh each).
 
-See [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58)
-for the detailed results.
+The most-used device shares imply that heat pumps consume about 36% of
+electric space heating input. ANRE winter guidance attributes 52–69% of
+household heating electricity to air conditioners, based on an earlier
+survey of a single winter day. Using that split with an arithmetic mean
+would increase 2023 useful heat by 15–31 TWh.
+
+Efficiency assumptions change useful heat but not the non-heating
+direct loads. Compared with the previous parameters, the revised
+services end-use shares increase 2023 non-heating services gas and oil
+demand by 2.4 and 0.6 TWh and reduce non-heating services electricity
+by 0.4 TWh. Residential direct loads are unchanged.
+
+The useful heat values reconstructed with the previous efficiency
+assumptions (0.97 for gas, 0.90 for oil and resistive heating, COPs of
+2.341 and 2.921) were 372.9 TWh in 2023 and 342.8 TWh in 2030.

@@ -3344,6 +3344,42 @@ def build_historical_heat_fuel_targets(energy_totals):
     return targets
 
 
+def align_historical_heating_efficiencies(n, energy_totals):
+    """Convert historical heating fuel with the end-use reconstruction efficiencies."""
+    bus_country = n.buses.location.map(n.buses.country)
+    bus_country = bus_country.replace("", np.nan).fillna(
+        n.buses.country.replace("", np.nan)
+    )
+    link_country = n.links.bus1.map(bus_country)
+
+    for sector in ("residential", "services"):
+        marker = f"heat end use {sector}"
+
+        if marker not in energy_totals:
+            continue
+
+        for country in energy_totals.index[energy_totals[marker].eq(1)]:
+            for fuel in ("gas", "oil", "biomass"):
+                final, useful = (
+                    sum(
+                        energy_totals.at[country, f"{kind} {sector} {use} {fuel}"]
+                        for use in ("space", "water")
+                    )
+                    for kind in ("final", "useful")
+                )
+
+                if final <= 0:
+                    continue
+
+                boilers = n.links.index[
+                    n.links.carrier.str.fullmatch(
+                        rf"{sector} (?:rural|urban decentral) {fuel} boiler"
+                    )
+                    & link_country.eq(country)
+                ]
+                n.links.loc[boilers, "efficiency"] = useful / final
+
+
 def add_heat(
     n: pypsa.Network,
     costs: pd.DataFrame,
@@ -5107,6 +5143,7 @@ if __name__ == "__main__":
                 energy_totals
             ),
         }
+        align_historical_heating_efficiencies(n, energy_totals)
 
     n.export_to_netcdf(snakemake.output.network)
 

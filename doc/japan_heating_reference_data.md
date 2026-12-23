@@ -25,8 +25,9 @@ and cooling demand in Japan. Values refer to FY2023 unless stated otherwise.
 
 Japanese statistics and equipment ratings mostly use gross calorific value
 (HHV). Net to gross ratios: city gas 0.902, kerosene 0.937, fuel oil A 0.941,
-LPG 0.914 (MOE). Efficiencies applied to UNSD final energy, which is on a net
-basis, must be converted accordingly.
+LPG 0.914 (MOE). UNSD reports natural gas in terajoules on a gross basis,
+while the model converts UNSD oil products with net calorific values, so
+efficiencies applied to oil must be converted to a net basis.
 
 ## Household heating consumption by fuel
 
@@ -59,6 +60,13 @@ gas 20.1%, LPG 10.5%, kerosene 16.0%, other 0.4%. End-use shares: space heating
 These are shares of households by **most-used** heating device
 (MOE household CO2 survey FY2023, fig. 2-45), not ownership or energy shares.
 
+ANRE winter energy-saving guidance splits household electricity use on a
+winter day as follows: heating 32.7%, of which air conditioners 17.0%,
+electric stoves 3.8%, kotatsu 2.1%, electric carpets 1.8% and other 8.0%.
+Air conditioners therefore account for 52–69% of heating electricity,
+depending on the allocation of "other". The split is based on an earlier
+survey and excludes all-electric homes.
+
 ## Cooling
 
 | Sector | Value | Source |
@@ -70,5 +78,5 @@ These are shares of households by **most-used** heating device
 
 | Item | UNSD 2023 | Independent source |
 |---|---|---|
-| Services fuelwood | 5.34 million m3 (about 13.6 TWh) | About 0.6 TWh of wood in commercial and public services, almost all for hot water and space heating (MAFF woody biomass survey 2023) |
+| Services fuelwood | 5.42 million m3 (about 13.8 TWh) | About 0.6 TWh of wood in commercial and public services, almost all for hot water and space heating (MAFF woody biomass survey 2023) |
 | Services purchased heat | 0 | 2.6 TWh heat and 3.9 TWh cooling sold by heat supply companies (HPTCJ Data Book 2024, sec. 16) |
