@@ -3345,7 +3345,14 @@ def build_historical_heat_fuel_targets(energy_totals):
 
 
 def align_historical_heating_efficiencies(n, energy_totals):
-    """Convert historical heating fuel with the end-use reconstruction efficiencies."""
+    """
+    Convert historical heating fuel with the end-use reconstruction efficiencies.
+
+    Decentral boiler capacities and capacity costs are input-based,
+    converted from thermal values with the original efficiency. Both are
+    rescaled with the efficiency, so thermal capacities and the cost per
+    unit of thermal capacity are preserved.
+    """
     bus_country = n.buses.location.map(n.buses.country)
     bus_country = bus_country.replace("", np.nan).fillna(
         n.buses.country.replace("", np.nan)
@@ -3377,6 +3384,10 @@ def align_historical_heating_efficiencies(n, energy_totals):
                     )
                     & link_country.eq(country)
                 ]
+                ratio = useful / final / n.links.loc[boilers, "efficiency"]
+                n.links.loc[boilers, "capital_cost"] *= ratio
+                for attr in ("p_nom", "p_nom_min", "p_nom_max"):
+                    n.links.loc[boilers, attr] /= ratio
                 n.links.loc[boilers, "efficiency"] = useful / final
 
 

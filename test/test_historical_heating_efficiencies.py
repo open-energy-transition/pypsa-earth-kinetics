@@ -22,6 +22,8 @@ def test_align_historical_heating_efficiencies():
                 bus1=f"{node} {name} heat",
                 carrier=f"{name} gas boiler",
                 efficiency=0.97,
+                capital_cost=0.97 * 100.0,
+                p_nom=10.0 / 0.97,
             )
 
     columns = {
@@ -45,6 +47,18 @@ def test_align_historical_heating_efficiencies():
     assert n.links.at["JP0 residential rural gas boiler", "efficiency"] == (
         pytest.approx(expected)
     )
-    # Uncalibrated sectors and other countries keep technology efficiencies.
-    assert n.links.at["JP0 services urban decentral gas boiler", "efficiency"] == 0.97
-    assert n.links.at["KR0 residential rural gas boiler", "efficiency"] == 0.97
+    # Thermal capacity and the cost per unit of thermal capacity are preserved.
+    boilers = n.links.filter(like="gas boiler", axis=0)
+    assert (boilers.capital_cost / boilers.efficiency).tolist() == pytest.approx(
+        [100.0] * len(boilers)
+    )
+    assert (boilers.p_nom * boilers.efficiency).tolist() == pytest.approx(
+        [10.0] * len(boilers)
+    )
+    # Uncalibrated sectors and other countries keep technology values.
+    for link in (
+        "JP0 services urban decentral gas boiler",
+        "KR0 residential rural gas boiler",
+    ):
+        assert n.links.at[link, "efficiency"] == 0.97
+        assert n.links.at[link, "capital_cost"] == pytest.approx(97.0)

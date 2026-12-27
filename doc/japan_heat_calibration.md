@@ -138,10 +138,23 @@ services electricity when `sector.coal.shift_to_elec` is enabled,
 as in the Japan scenarios, and therefore receives the electricity
 end-use shares.
 
-Services biomass heating shares are set to zero. UNSD reports
-13.8 TWh of fuelwood in services, whereas the MAFF woody biomass
-survey records about 0.6 TWh of wood used by commercial and public
-facilities. The UNSD quantity is therefore not attributed to heating.
+Services biomass heating shares are set to zero as a provisional
+modelling assumption. UNSD reports 13.8 TWh of fuelwood in services.
+The MAFF woody biomass survey covers facilities that operate woody
+biomass boilers and records about 0.6 TWh of wood used by commercial
+and public facilities, almost all for hot water and space heating.
+The two statistics differ in coverage: UNSD includes all fuelwood
+attributed to the sector, including uses and users outside the MAFF
+survey, while MAFF excludes facilities without boilers and households.
+The difference therefore does not show that services biomass heating
+is zero.
+
+Allocating the MAFF quantity to heating while preserving the UNSD
+total (shares of 0.6 / 13.8, split by the residential space-to-water
+ratio) increases 2023 useful heat by about 0.5 TWh and reduces the
+non-heating services biomass load by 0.6 TWh. Applying the residential
+allocation of 75% to the whole UNSD quantity gives an upper bound of
+about 8.5 TWh of additional useful heat.
 
 ## Conversion to useful heat
 
@@ -173,14 +186,23 @@ are calculated as:
     hp_water = 16.8 / (16.8 + 7.6)
 
 Each household is counted once, by its main device. The fractions
-therefore approximate shares of heat delivered rather than shares
-of electricity consumed, and the effective electrical heating
-efficiency is calculated as a weighted harmonic mean:
+are used as shares of heat delivered, and the effective electrical
+heating efficiency is calculated as a weighted harmonic mean:
 
     efficiency = 1 / (
         hp_fraction / heat_pump_cop
         + (1 - hp_fraction) / resistive_efficiency
     )
+
+This treats every household as delivering the same annual useful heat,
+whatever its main device. Equipment ratings, utilisation and the
+heating service provided differ between devices (a kotatsu heats a
+person, an air conditioner a room), so this is a major source of
+uncertainty. Allocating electricity by the ANRE winter split instead
+changes 2023 useful heat by more than the revision of the efficiencies
+(see [Useful heat demand](#useful-heat-demand)). The approximation is
+kept because no annual energy-based split of heating electricity by
+device is available.
 
 The calibration adopts the following seasonal conversion
 efficiencies and coefficients of performance. Sources are listed in
@@ -216,6 +238,27 @@ This gives:
 The same effective electrical efficiencies are applied to residential
 and services heating due to the lack of a separate services
 technology distribution.
+
+### Calorific basis
+
+| Quantity | Basis | Reference |
+|---|---|---|
+| UNSD natural gas, in terajoules | Gross calorific value | [UNSD Energy Statistics Yearbook 2023, units and conversion factors](https://unstats.un.org/unsd/energystats/pubs/yearbook/2023/07umc.pdf): UNSD applies 0.9 to obtain a net basis |
+| UNSD oil products, in kilotonnes | Net, converted with UNSD default net calorific values | `get_conv_factors` in `scripts/_helpers.py` |
+| Gas CO2 intensity, 0.198 tCO2/MWh | Net (50 GJ/t methane) | Technology cost data |
+| Decentral gas and biomass boiler efficiencies, 0.97 and 0.82 | Net, annual average | Technology cost data (Danish Energy Agency) |
+| Gas fuel price | Gross (price per MMBtu) | Technology cost data |
+
+The useful heat reconstruction is consistent with the UNSD quantities:
+gas efficiencies are on a gross basis and oil efficiencies on a net
+basis. Elsewhere, UNSD gas consumption in terajoules is converted
+directly to MWh and combined with the net CO2 intensity. Emissions from
+gas consumed by final demand are therefore overstated by about 11%
+(about 6.8 MtCO2 for the 342 TWh of FY2023 final natural gas
+consumption), and new-build gas boilers in future scenarios (0.97 net,
+about 0.87 gross) are more efficient than their gross fuel input
+implies. This applies to all countries using UNSD statistics and is not
+corrected in the Japan calibration.
 
 ## Calibration parameters
 
@@ -286,13 +329,44 @@ The constraints apply to:
 Decentral gas, oil and biomass boilers in calibrated countries then use
 the sector-specific efficiencies implied by the end-use shares
 (useful heat divided by final heating energy), so that the constrained
-fuel inputs supply the reconstructed useful heat.
+fuel inputs supply the reconstructed useful heat. Their capacity costs,
+which are input-based, are rescaled with the efficiency, so the cost
+per unit of thermal capacity is unchanged.
 
 Annual energy is calculated using snapshot weightings.
 The historical constraints require a full 8,760-hour year.
 
 Future scenarios can disable these constraints, allowing
 the optimization to determine the heating technology mix.
+
+### Rated and seasonal efficiencies
+
+The efficiencies above are seasonal: they convert annual fuel input
+into annual useful heat. The historical heating stock in
+[japan_heating_stock.md](japan_heating_stock.md) is based on rated
+efficiencies. The two are not interchangeable.
+
+Links are sized by input. With a seasonal efficiency, a link of input
+capacity `p_nom` supplies at most `p_nom * seasonal_efficiency` of
+heat. A rated thermal capacity is therefore converted into link input
+capacity as:
+
+    p_nom = rated_thermal_capacity / seasonal_efficiency
+
+This keeps the rated thermal capacity. The result differs from the
+rated input capacity (`rated_thermal_capacity / rated_efficiency`) by
+`rated_efficiency / seasonal_efficiency`, for example about 1.2 for
+gas boilers rated at 0.95 with a seasonal efficiency of 0.79. For heat
+pumps, the thermal capacity varies with the COP profile, so a rated
+thermal capacity is converted with the rated COP
+(`p_nom = rated_thermal_capacity / rated_cop`), and the seasonal COP
+only affects annual energy.
+
+In future scenarios, surviving historical equipment should keep its
+historical seasonal efficiency, while new equipment uses the
+technology cost data. Without historical fuel constraints, all boilers
+currently use the technology cost data, while useful heat demand is
+reconstructed with FY2023 seasonal efficiencies.
 
 ### Temporal resolution
 
@@ -315,9 +389,13 @@ aggregation over regularly spaced intervals.
   in the 2030 useful heat demand.
 - Fiscal-year reference data are applied to calendar-year simulations.
 - Most-used device shares approximate, but do not measure, heat delivered
-  by heat pumps and resistive heaters.
+  by heat pumps and resistive heaters. This is the largest single source
+  of uncertainty.
 - Residential electrical heating efficiencies are also applied to services.
-- Biomass heating allocations are assumptions rather than observed end-use shares.
+- Biomass heating allocations, including the zero services share, are
+  assumptions rather than observed end-use shares.
+- UNSD natural gas is on a gross basis, while gas CO2 intensities and
+  technology efficiencies are on a net basis.
 - Services coal is represented as electricity.
 - Services purchased heat is zero in UNSD, although heat supply companies
   sold about 2.6 TWh of heat in FY2023.
