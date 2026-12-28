@@ -20,7 +20,7 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
-* Revise Japan heating conversion efficiencies and services heating end-use shares using sourced seasonal efficiencies and revised UNSD statistics, apply the reconstruction efficiencies to decentral boilers under historical heating fuel constraints, and document Japan heating and cooling reference data [PR #84](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/84).
+* Revise Japan heating conversion efficiencies and services heating end-use shares using sourced seasonal efficiencies and revised UNSD statistics, apply the reconstruction efficiencies to decentral boilers under historical heating fuel constraints while preserving thermal capacities and output-based capacity costs, and document Japan heating and cooling reference data [PR #84](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/84).
 
 * Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 

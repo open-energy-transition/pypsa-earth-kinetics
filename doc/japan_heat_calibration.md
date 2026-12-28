@@ -396,6 +396,8 @@ aggregation over regularly spaced intervals.
   assumptions rather than observed end-use shares.
 - UNSD natural gas is on a gross basis, while gas CO2 intensities and
   technology efficiencies are on a net basis.
+- The seasonal heat pump COPs of the reconstruction differ from the
+  time-varying COP profiles used in dispatch.
 - Services coal is represented as electricity.
 - Services purchased heat is zero in UNSD, although heat supply companies
   sold about 2.6 TWh of heat in FY2023.
@@ -436,3 +438,76 @@ by 0.4 TWh. Residential direct loads are unchanged.
 The useful heat values reconstructed with the previous efficiency
 assumptions (0.97 for gas, 0.90 for oil and resistive heating, COPs of
 2.341 and 2.921) were 372.9 TWh in 2023 and 342.8 TWh in 2030.
+
+## Model results
+
+Annual simulations with 100 clusters and 3-hour resolution compare the
+previous and revised parameters, with otherwise identical inputs and
+solver settings. The 2023 runs enforce the historical heating fuel mix.
+Capacities follow the conventions in
+[japan_heating_stock.md](japan_heating_stock.md): input capacity is the
+link capacity, thermal capacity the link capacity multiplied by the
+efficiency (the snapshot-weighted mean COP for heat pumps).
+
+| Quantity | 2023 previous | 2023 revised | 2030 previous | 2030 revised |
+|---|---:|---:|---:|---:|
+| Useful heat, residential space (TWh) | 125.9 | 134.9 | 116.8 | 125.3 |
+| Useful heat, residential water (TWh) | 131.8 | 112.9 | 123.5 | 105.4 |
+| Useful heat, services space (TWh) | 60.5 | 59.0 | 53.8 | 52.8 |
+| Useful heat, services water (TWh) | 51.7 | 43.5 | 45.7 | 38.4 |
+| Heat loads, total (TWh) | 372.9 | 353.2 | 342.7 | 324.7 |
+| Max. deviation from historical fuel targets (TWh) | 0.000 | 0.000 | – | – |
+| Heat from heat pumps (TWh) | 64.6 | 74.4 | 117.6 | 96.5 |
+| Heat from resistive heaters (TWh) | 46.4 | 43.8 | 1.7 | 1.8 |
+| Heat from gas boilers (TWh) | 126.3 | 102.0 | 44.3 | 41.8 |
+| Heat from oil boilers (TWh) | 134.7 | 133.2 | 149.5 | 154.9 |
+| Heat from biomass boilers (TWh) | 0.03 | 0.03 | 28.6 | 28.7 |
+| Direct solar thermal / geothermal heat (TWh) | 1.5 / 1.3 | 1.5 / 1.3 | 0.01 / 1.2 | 0.01 / 1.2 |
+| Purchased heat (TWh) | 0.04 | 0.04 | 0.04 | 0.04 |
+| Thermal capacity, heat pumps (GW) | 7.4 | 8.6 | 13.8 | 11.3 |
+| Thermal capacity, resistive heaters (GW) | 18.4 | 17.7 | 13.4 | 13.7 |
+| Thermal capacity, gas boilers (GW) | 21.4 | 20.2 | 9.3 | 8.9 |
+| Thermal capacity, oil boilers (GW) | 141.7 | 145.7 | 132.5 | 137.5 |
+| Input capacity, heat pumps / resistive / gas / oil (GW) | 2.3 / 20.4 / 22.1 / 157.5 | 2.7 / 19.7 / 25.3 / 163.1 | 4.4 / 14.8 / 9.5 / 147.2 | 3.6 / 15.2 / 9.1 / 152.8 |
+| Heat pump seasonal COP | 3.18 | 3.15 | 3.15 | 3.15 |
+| Full-load hours, heat pumps / gas / oil (h) | 8,708 / 5,894 / 951 | 8,695 / 5,041 / 914 | 8,535 / 4,735 / 1,129 | 8,532 / 4,669 / 1,126 |
+| CO2 emissions, total / boilers (Mt) | 921.3 / 64.3 | 921.4 / 63.6 | 746.9 / 51.7 | 746.9 / 52.7 |
+| System cost (trillion JPY) | 21.92 | 21.96 | 20.21 | 20.13 |
+| Load shedding (TWh) | 0 | 0 | 0 | 0 |
+
+In 2023, all historical heating fuel targets are met and no load is shed.
+Electricity input to heat pumps and resistive heaters is fixed at
+72.2 TWh. The model assigns 33% of it to heat pumps, whose time-varying
+COP profiles give a seasonal COP of 3.15, above the reconstruction values
+of 2.8 and 2.5. The resulting surplus of about 3 TWh of heat is
+dissipated as standing losses of water tanks (2.9 TWh, compared with
+1.9 TWh with the previous parameters). Heat pump COPs used in the
+reconstruction and in dispatch should therefore be aligned.
+
+In 2030, the revised reconstruction reduces heat demand by 18 TWh and
+system cost by 0.4%. Total emissions are unchanged because the CO2 limit
+is binding. Heat pumps operate as base load (about 8,500 full-load
+hours), so the lower water heating demand reduces their output by
+21 TWh, while oil boiler output increases by 5 TWh. Compared with the
+2023 historical mix, gas boilers and resistive heaters are largely
+replaced by heat pumps, oil and biomass boilers in both cases. The revised
+reconstruction does not change this pattern, which results from the
+unrestricted replacement of existing heating equipment.
+
+Thermal capacities in 2023 compared with the historical stock reference
+(central values, GW):
+
+| Group | Model, revised | Stock reference | Reference / model |
+|---|---:|---:|---:|
+| Heat pumps | 8.6 | 693 | 81 |
+| Oil boilers | 145.7 | 113 | 0.78 |
+| Gas boilers | 20.2 | 68 | 3.4 |
+| Resistive heaters | 17.7 | 58 | 3.3 |
+| Biomass boilers | 0.005 | 1.8 | – |
+
+The coverage and rating differences listed in
+[japan_heating_stock.md](japan_heating_stock.md) apply: the reference
+counts installed rated capacity, while the model builds only the
+capacity needed to supply the constrained annual fuel use. Compared with
+24-hour resolution, the 3-hour runs require more oil boiler and
+resistive heater capacity to cover demand peaks.
