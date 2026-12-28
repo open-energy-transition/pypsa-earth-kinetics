@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+from packaging.version import InvalidVersion, Version
+
 from retrieve_databundle_light import (
     datafiles_retrivedatabundle,
     get_best_bundles_in_snakemake,
@@ -159,19 +161,29 @@ if config["enable"].get("retrieve_cost_data", True):
         run:
             move(input[0], output[0])
 
-    rule retrieve_inflation_rates:
-        params:
-            version=config["costs"]["technology_data_version"],
-        input:
-            storage.http(
-                f"https://raw.githubusercontent.com/PyPSA/technology-data/{config['costs']['technology_data_version']}/inputs/"
-                + "prc_hicp_aind__custom_20097956_spreadsheet.xlsx",
-                keep_local=True,
-            ),
-        output:
-            rates=f"data/technology-data/{config['costs']['technology_data_version']}/inflation_rates.xlsx",
-        run:
-            move(input[0], output.rates)
+
+technology_data_version = config["costs"]["technology_data_version"]
+inflation_filename = "prc_hicp_aind__custom_20097956_spreadsheet.xlsx"
+try:
+    if Version(technology_data_version) < Version("0.14.0"):
+        inflation_filename = "Eurostat_inflation_rates.xlsx"
+except InvalidVersion:
+    pass
+
+
+rule retrieve_inflation_rates:
+    params:
+        version=config["costs"]["technology_data_version"],
+    input:
+        storage.http(
+            f"https://raw.githubusercontent.com/PyPSA/technology-data/{config['costs']['technology_data_version']}/inputs/"
+            + inflation_filename,
+            keep_local=True,
+        ),
+    output:
+        rates=f"data/technology-data/{config['costs']['technology_data_version']}/inflation_rates.xlsx",
+    run:
+        move(input[0], output.rates)
 
 
 rule retrieve_potash_data:
@@ -185,25 +197,6 @@ rule retrieve_potash_data:
         potash_files="data/potash_gis/PotashGIS/global_potash/Shapefiles/PotashTracts.shp",
     run:
         unpack_archive(str(input.potash_zip), output["potash_dir"])
-
-
-if config["co2"]["automatic_emission"]["enable"]:
-
-    rule retrieve_emissions:
-        input:
-            storage.http(
-                "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/EDGAR/datasets/v60_GHG/CO2_excl_short-cycle_org_C/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip",
-                keep_local=True,
-            ),
-        output:
-            edgar_folder=directory("data/co2_emissions/"),
-            edgar_zip="data/co2_emissions/v60_GHG_CO2_excl_short-cycle_org_C_1970_2018.zip",
-            edgar_xlsx="data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls",
-        log:
-            "logs/" + RDIR + "retrieve_emissions.log",
-        run:
-            move(input[0], output.edgar_zip)
-            unpack_archive(output.edgar_zip, extract_dir=output.edgar_folder)
 
 
 rule retrieve_us_cities_dataset:
@@ -279,3 +272,27 @@ if not config["custom_data"]["gas_network"]:
             iggielgn_dir=directory("data/gas_network/scigrid-gas"),
         script:
             "../scripts/retrieve_gas_network.py"
+
+
+rule retrieve_lut_bioenergy:
+    params:
+        url=lambda wildcards: get_datasource_url(
+            f"lut_bioenergy_{wildcards.biomass_scenario.lower()}"
+        ),
+    output:
+        workbook="data/biomass/lut_bioenergy_{biomass_scenario}.xlsx",
+    wildcard_constraints:
+        biomass_scenario="BAU|TSS",
+    script:
+        "../scripts/retrieve_lut_bioenergy.py"
+
+
+rule build_biomass_potentials:
+    input:
+        workbook=rules.retrieve_lut_bioenergy.output.workbook,
+    output:
+        potentials="data/biomass/lut_bioenergy_{biomass_scenario}.csv",
+    wildcard_constraints:
+        biomass_scenario="BAU|TSS",
+    script:
+        "../scripts/build_biomass_potentials.py"
