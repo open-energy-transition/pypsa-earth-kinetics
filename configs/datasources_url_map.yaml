@@ -524,22 +524,6 @@ source:
   license: CC BY 4.0
   license_link: https://www.worldpop.org/faq/
 
-- name: nies_ghg_inventory
-  long_name: The GHG Emissions Data of Japan
-  description: National greenhouse gas inventory published by the Greenhouse Gas Inventory Office of Japan (GIO), NIES. The 2025 edition contains fiscal-year data through FY2023.
-  tutorial: false
-  countries: JP
-  license: GIO Terms and Conditions of Use
-  license_link: https://www.nies.go.jp/gio/en/copyright/index.html
-  default_version: "2025"
-  versions:
-    "2025":
-      output: data/demand/nies/2025/inventory.xlsx
-      checksum: sha256:5333343888d63e6f936c7d1c5f269bcf90c7c939c77257e69b5ea050f020d930
-      url: https://www.nies.go.jp/gio/en/archive/ghgdata/index.html
-      filename: L5-7gas_2025_gioweb_1.0.xlsx
-  code_line: "[rules/retrieve.smk:retrieve_nies_inventory](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/rules/retrieve.smk)"
-
 - name: edgar
   long_name: EDGAR gridded fossil CO2 emissions dataset (v6.0), annual gridmaps for 1970-2018
   output: data/co2_emissions/v60_CO2_excl_short-cycle_org_C_1970_2018.xls
@@ -713,19 +697,6 @@ source:
   license: Creative Commons Attribution-ShareAlike 4.0 License and GNU FDL
   license_link: https://en.wikipedia.org/wiki/Wikipedia:Copyrights
 
-- name: transport_emission_worldbank
-  long_name: CO2 emissions from transport, World Bank
-  output: resources/transport_data.csv
-  description: World Bank indicator EN.CO2.TRAN.ZS ("CO2 emissions from transport, % of total fuel combustion"), used to estimate average land-transport fuel efficiency; the live World Bank API was discontinued in October 2024, so the code fetches an archived Wayback Machine snapshot from 2024-05-21 instead.
-  tutorial: false
-  countries: Earth
-  url: https://web.archive.org/web/20240521093243if_/https://api.worldbank.org/v2/en/indicator/EN.CO2.TRAN.ZS?downloadformat=excel
-  version: Wayback Machine snapshot 2024-05-21
-  checksum: ""
-  code_line: "[retrieve_transport_data_input:download_CO2_emissions](https://github.com/pypsa-meets-earth/pypsa-earth/blob/main/scripts/retrieve_transport_data_input.py#L123)"
-  license: CC BY 4.0
-  license_link: https://datacatalog.worldbank.org/public-licenses
-
 - name: cgfi_paper_db
   long_name: Pulp and Paper Mill Database for Latin America, CGFI Spatial Finance Initiative
   output: data/industry/SFI_ALD_Pulp_Paper_Sample_LatAm_Jan_2023.xlsx
@@ -779,6 +750,50 @@ source:
   code_line: "[retrieve_ammonia_dataset:download_ammonia_production_data](https://github.com/pypsa-meets-earth/pypsa-earth/blob/main/scripts/retrieve_ammonia_dataset.py#L15)"
   license: Public Domain (U.S. Government Work)
   license_link: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
+
+- name: lut_bioenergy_bau
+  long_name: LUT-Bioenergy (BAU)
+  output: data/biomass/lut_bioenergy_BAU.xlsx
+  description: "National sustainable bioenergy potentials for 2015-2050. Mensah, Oyewo and Breyer (2025), Applied Energy 400, 126464. DOI: 10.1016/j.apenergy.2025.126464."
+  tutorial: false
+  countries: Earth
+  url: https://zenodo.org/records/15273606/files/TheGlobalSustainableBioenergyPotential_BusinessAsUsualScenario.xlsx?download=1
+  origin_url: https://doi.org/10.5281/zenodo.15273606
+  version: v1
+  checksum: "md5:8922347b985e4aba612aba4bd1e2e65d"
+  code_line: "[retrieve_lut_bioenergy](https://github.com/pypsa-meets-earth/pypsa-earth/blob/main/scripts/retrieve_lut_bioenergy.py)"
+  license: CC BY 4.0
+  license_link: https://creativecommons.org/licenses/by/4.0/
+
+- name: lut_bioenergy_tss
+  long_name: LUT-Bioenergy (TSS)
+  output: data/biomass/lut_bioenergy_TSS.xlsx
+  description: "National sustainable bioenergy potentials for 2015-2050. Mensah, Oyewo and Breyer (2025), Applied Energy 400, 126464. DOI: 10.1016/j.apenergy.2025.126464."
+  tutorial: false
+  countries: Earth
+  url: https://zenodo.org/records/15273606/files/TheGlobalSustainableBioenergyPotential_TowardsSustainabilityScenario.xlsx?download=1
+  origin_url: https://doi.org/10.5281/zenodo.15273606
+  version: v1
+  checksum: "md5:47c729f3c29061f8be3dfc94cb0befa3"
+  code_line: "[retrieve_lut_bioenergy](https://github.com/pypsa-meets-earth/pypsa-earth/blob/main/scripts/retrieve_lut_bioenergy.py)"
+  license: CC BY 4.0
+  license_link: https://creativecommons.org/licenses/by/4.0/
+
+- name: nies_ghg_inventory
+  long_name: The GHG Emissions Data of Japan
+  description: National greenhouse gas inventory published by the Greenhouse Gas Inventory Office of Japan (GIO), NIES. The 2025 edition contains fiscal-year data through FY2023.
+  tutorial: false
+  countries: JP
+  license: GIO Terms and Conditions of Use
+  license_link: https://www.nies.go.jp/gio/en/copyright/index.html
+  default_version: "2025"
+  versions:
+    "2025":
+      output: data/demand/nies/2025/inventory.xlsx
+      checksum: sha256:5333343888d63e6f936c7d1c5f269bcf90c7c939c77257e69b5ea050f020d930
+      url: https://www.nies.go.jp/gio/en/archive/ghgdata/index.html
+      filename: L5-7gas_2025_gioweb_1.0.xlsx
+  code_line: "[rules/retrieve.smk:retrieve_nies_inventory](https://github.com/open-energy-transition/pypsa-earth-kinetics/blob/main/rules/retrieve.smk)"
 
 - name: hptcj_databook
   long_name: Heat Pump & Thermal Storage System Data Book, Heat Pump & Thermal Storage Technology Center of Japan (HPTCJ)

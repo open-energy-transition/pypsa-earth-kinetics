@@ -386,6 +386,7 @@ sector:
   # ------------------- Biomass sector -------------------
   biomass_transport: false # biomass transport between nodes
   biomass_transport_default_cost: 0.1 #EUR/km/MWh
+  biomass_potential_scenario: manual
   solid_biomass_potential: 120.73 # TWh/a, Potential of whole modelled area
   biogas_potential: 0.042 # TWh/a, Potential of whole modelled area
 
