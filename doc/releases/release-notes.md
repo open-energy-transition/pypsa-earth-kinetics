@@ -10,6 +10,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
+* Synchronize KINETICS with upstream PyPSA-Earth v0.11.0, including subsequent changes through the LUT-Bioenergy integration, while preserving KINETICS-specific modelling, calibration and validation functionality [PR #90](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/90).
+
 * Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
 * Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
