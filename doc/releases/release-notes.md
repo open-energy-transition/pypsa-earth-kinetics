@@ -22,6 +22,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
+* Revise Japan heating conversion efficiencies and services heating end-use shares using sourced seasonal efficiencies and revised UNSD statistics, apply the reconstruction efficiencies to decentral boilers under historical heating fuel constraints while preserving thermal capacities and output-based capacity costs, and document Japan heating and cooling reference data [PR #84](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/84).
+
 * Introduce inventory-based industrial process emissions and calibrate the Japan scenarios using the NIES 2025 national inventory (FY2023 data), with industry-specific projections for future planning horizons [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58), [upstream PR #2197](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2197)
 
 * Represent industrial and municipal waste separately from biomass, including industrial subsector demand, direct final consumption, country-specific annual supply limits, CO2 emissions, and optional minimum electricity generation targets. [PR #2173](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2173)
@@ -40,7 +42,7 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
 
-*
+* Pin `jasper<4.3` to preserve ABI compatibility with ecCodes 2.50.0 builds requiring `libjasper.so.7` and prevent atlite import failures [PR #2271](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2271)
 
 # PyPSA-Earth 0.11.0
 

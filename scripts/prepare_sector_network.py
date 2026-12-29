@@ -3518,6 +3518,53 @@ def build_historical_heat_fuel_targets(energy_totals):
     return targets
 
 
+def align_historical_heating_efficiencies(n, energy_totals):
+    """
+    Convert historical heating fuel with the end-use reconstruction efficiencies.
+
+    Decentral boiler capacities and capacity costs are input-based,
+    converted from thermal values with the original efficiency. Both are
+    rescaled with the efficiency, so thermal capacities and the cost per
+    unit of thermal capacity are preserved.
+    """
+    bus_country = n.buses.location.map(n.buses.country)
+    bus_country = bus_country.replace("", np.nan).fillna(
+        n.buses.country.replace("", np.nan)
+    )
+    link_country = n.links.bus1.map(bus_country)
+
+    for sector in ("residential", "services"):
+        marker = f"heat end use {sector}"
+
+        if marker not in energy_totals:
+            continue
+
+        for country in energy_totals.index[energy_totals[marker].eq(1)]:
+            for fuel in ("gas", "oil", "biomass"):
+                final, useful = (
+                    sum(
+                        energy_totals.at[country, f"{kind} {sector} {use} {fuel}"]
+                        for use in ("space", "water")
+                    )
+                    for kind in ("final", "useful")
+                )
+
+                if final <= 0:
+                    continue
+
+                boilers = n.links.index[
+                    n.links.carrier.str.fullmatch(
+                        rf"{sector} (?:rural|urban decentral) {fuel} boiler"
+                    )
+                    & link_country.eq(country)
+                ]
+                ratio = useful / final / n.links.loc[boilers, "efficiency"]
+                n.links.loc[boilers, "capital_cost"] *= ratio
+                for attr in ("p_nom", "p_nom_min", "p_nom_max"):
+                    n.links.loc[boilers, attr] /= ratio
+                n.links.loc[boilers, "efficiency"] = useful / final
+
+
 def add_heat(
     n: pypsa.Network,
     costs: pd.DataFrame,
@@ -5267,6 +5314,7 @@ if __name__ == "__main__":
                 energy_totals
             ),
         }
+        align_historical_heating_efficiencies(n, energy_totals)
 
     n.export_to_netcdf(snakemake.output.network)
 
