@@ -40,13 +40,13 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **Minor Changes and bug-fixing**
 
+* Fix industrial coal Link sector metadata assignment for pandas 3 compatibility [PR #2272](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2272)
+
 * Fix the mapping of solid biomass power plants to the biomass carrier to prevent existing generation capacities from being excluded [PR #2172](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2172)
 
 * Fix sectoral demand profile normalization for unequal snapshot durations [PR #2170](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2170)
 
 * Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
-
-* Pin `jasper<4.3` to preserve ABI compatibility with ecCodes 2.50.0 builds requiring `libjasper.so.7` and prevent atlite import failures [PR #2271](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2271)
 
 # PyPSA-Earth 0.11.0
 
