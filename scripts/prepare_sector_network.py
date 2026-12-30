@@ -2668,13 +2668,10 @@ def add_industry(
             p_nom_extendable=True,
             efficiency=1.0,
             efficiency2=costs.at["coal", "CO2 intensity"],
+            country=_country_for_nodes(n, active_nodes).to_numpy(),
+            sector="industry",
+            subsector=normalized_subsector,
         )
-
-        n.links.loc[industry_buses, "country"] = _country_for_nodes(
-            n, active_nodes
-        ).to_numpy()
-        n.links.loc[industry_buses, "sector"] = "industry"
-        n.links.loc[industry_buses, "subsector"] = normalized_subsector
 
     # Industrial waste consumption by subsector.
     if (
