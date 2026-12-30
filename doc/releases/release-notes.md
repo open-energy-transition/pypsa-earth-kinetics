@@ -12,6 +12,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Synchronize KINETICS with upstream PyPSA-Earth v0.11.0, including subsequent changes through the LUT-Bioenergy integration, while preserving KINETICS-specific modelling, calibration and validation functionality [PR #90](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/90).
 
+* Japan scenarios now use the cutout name `cutout-2023-era5.nc` derived from the configured snapshots. An existing `cutout-2013-era5.nc` can be renamed if it already contains the required 2023 weather data and spatial coverage.
+
 * Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
 * Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
@@ -259,9 +261,13 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Normalize OSM network indices before assigning line endpoints [PR #2038](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2038)
 
+* Preserve industry subsector detail in nodal demand [PR #2040](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2040)
+
 * Fix fallback to closest available CO2 emission year [PR #2018](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2018)
 
 * Update guidance on creating a new release [PR #2002](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2002)
+
+* Align sector technology cost selection with the configured foresight mode. [PR #2024](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2024)
 
 * preserve power plant specific efficiencies instead of overwriting these with technology data default values from the cost table in `add_electricity.py` (applicable for custom_powerplants.csv and power plants from powerplantmatching) [PR #2057](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2057)
 
