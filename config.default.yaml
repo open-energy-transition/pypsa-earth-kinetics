@@ -894,6 +894,14 @@ sector:
   biomass_boilers: false
   heat_end_use_shares:
   enforce_historical_heat_fuel_mix: false
+  historical_heating_capacities:
+    enable: false # constrain decentral heating capacities with a historical equipment stock
+    countries: [] # countries with a heating_stock custom dataset, e.g. ["JP"]
+    mode: fixed # fixed | bounds | min; applies in the stock year
+    estimate: central # central | low | high
+    accepted_coverage: [comparable] # coverage flags of stock rows used for the lower bound
+    regional: true # use regional stock rows where data/custom_datasets/heating_stock/{country}/areas.csv exists
+    heat_pump_output_limit: true # heat pump output at most the rated output (rated COP)
   chp: true
   micro_chp: false
 

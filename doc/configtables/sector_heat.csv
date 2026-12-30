@@ -16,6 +16,14 @@ oil_boilers,bool,"{true, false}",Add option for transforming oil into heat using
 biomass_boilers,bool,"{true, false}",Enable decentral biomass boilers.
 heat_end_use_shares,str,null,Optional CSV path containing country-specific heating end-use shares and conversion efficiencies.
 enforce_historical_heat_fuel_mix,bool,"{true, false}",Enforce annual heating fuel consumption and direct solar heat targets for historical calibration.
+historical_heating_capacities,  ,  ,"  "
+-- enable,bool,"{true, false}",Constrain decentral heating capacities with a historical equipment stock. See [historical heating capacities](../historical_heating_capacities.md).
+-- countries,list,ISO2 codes,Countries with a ``heating_stock`` custom dataset.
+-- mode,str,"{fixed, bounds, min}","In the stock year: ``fixed`` fixes complete stocks and bounds the others; ``bounds`` applies the lower bound (low estimate) and upper bound (high estimate); ``min`` applies the lower bound only. In later years the surviving stock is added as existing assets."
+-- estimate,str,"{central, low, high}",Stock estimate used for fixed capacities and lower bounds.
+-- accepted_coverage,list,coverage flags,Coverage flags of stock rows counted in the lower bound; other rows with data count in the upper bound only.
+-- regional,bool,"{true, false}",Distribute regional stock rows where the dataset has ``areas.csv``; otherwise national rows are distributed by heat demand.
+-- heat_pump_output_limit,bool,"{true, false}",Limit heat pump output to the rated output of the stock when the COP exceeds the rated COP.
 chp,bool,"{true, false}",Add option for using Combined Heat and Power (CHP).
 micro_chp,bool,"{true, false}",Add option for using gas-fired Combined Heat and Power (CHP) for decentral areas.
 solar_thermal_collector,  ,  ,Solar thermal collector settings for heat sector profiles and network build-out.

@@ -3391,6 +3391,266 @@ def align_historical_heating_efficiencies(n, energy_totals):
                 n.links.loc[boilers, "efficiency"] = useful / final
 
 
+HISTORICAL_HEATING_MODES = ("fixed", "bounds", "min")
+HISTORICAL_HEATING_ESTIMATES = ("central", "low", "high")
+
+# Technologies of the capacity table -> carrier suffix of the assets on the
+# decentral heat buses. Air- and ground-source heat pumps are one group.
+HISTORICAL_HEATING_ASSETS = {
+    "heat pump": ("Link", r"(?:air|ground) heat pump$"),
+    "gas boiler": ("Link", r"gas boiler$"),
+    "oil boiler": ("Link", r"oil boiler$"),
+    "biomass boiler": ("Link", r"biomass boiler$"),
+    "resistive heater": ("Link", r"resistive heater$"),
+    "solar thermal": ("Generator", r"solar thermal$"),
+}
+
+
+def _historical_heating_assets(n, node, sector, technology):
+    """Assets of one technology on the decentral heat buses of a node and sector."""
+    component, pattern = HISTORICAL_HEATING_ASSETS[technology]
+    buses = [
+        f"{node} {sector} {system} heat" for system in ("rural", "urban decentral")
+    ]
+    df = n.components[component].static
+    bus = df.bus1 if component == "Link" else df.bus
+    return component, df.index[bus.isin(buses) & df.carrier.str.contains(pattern)]
+
+
+def _heat_bus_demand(n):
+    """Annual heat load by bus (MWh)."""
+    loads = n.get_switchable_as_dense("Load", "p_set")
+    energy = loads.multiply(n.snapshot_weightings.generators, axis=0).sum()
+    return energy.groupby(n.loads.bus).sum()
+
+
+def _rated_input(n, component, asset, thermal, rated_input):
+    """
+    Input-side capacity for a rated thermal output.
+
+    Generators (solar thermal) are on the output side. Links with a
+    time-varying efficiency (heat pumps) use the rated input capacity of the
+    stock (thermal output / rated COP), or the mean COP if it is missing.
+    Other links divide by their efficiency in the network.
+    """
+    if component == "Generator":
+        return thermal
+    if asset in n.links_t.efficiency.columns:
+        if rated_input > 0 or thermal == 0:
+            return rated_input
+        return thermal / n.links_t.efficiency[asset].mean()
+    return thermal / n.links.at[asset, "efficiency"]
+
+
+def _limit_heat_pump_output(n, asset, thermal, rated_input):
+    """Limit heat pump output to the rated output when the COP exceeds the rated COP."""
+    if asset not in n.links_t.efficiency.columns or not rated_input > 0:
+        return
+    rated_cop = thermal / rated_input
+    cop = n.links_t.efficiency[asset]
+    n.links_t.p_max_pu[asset] = (rated_cop / cop).clip(upper=1.0)
+
+
+def _add_existing_heating_asset(n, component, asset, p_nom, build_year):
+    """Copy an asset as a non-extendable existing asset ``"{asset} existing"``."""
+    name = f"{asset} existing"
+    c = n.components[component]
+    attrs = c.static.loc[asset]
+    standard = c.defaults.index
+    dynamic = {
+        attr: df[asset]
+        for attr, df in c.dynamic.items()
+        if asset in df.columns and attr in standard
+    }
+    static = {
+        attr: value
+        for attr, value in attrs.items()
+        if attr in standard and attr not in dynamic and not attr.endswith("_opt")
+    }
+    static.update(
+        p_nom=p_nom,
+        p_nom_min=0.0,
+        p_nom_max=np.inf,
+        p_nom_extendable=False,
+        build_year=build_year,
+    )
+    extra = c.static.dtypes.drop(standard, errors="ignore")
+    n.add(component, name, **static, **dynamic)
+    for attr, dtype in extra.items():
+        c.static.loc[name, attr] = attrs[attr]
+        c.static[attr] = c.static[attr].astype(dtype)
+    return name
+
+
+def add_historical_heating_capacities(
+    n, capacities, config, investment_year, foresight="overnight"
+):
+    """
+    Constrain decentral heating capacities with a historical equipment stock.
+
+    ``capacities`` is the table of ``build_historical_heating_capacities``:
+    rated thermal output by node, sector and technology, as a lower bound and,
+    where known, an upper bound.
+
+    Each node's capacity is split between its rural and urban decentral heat
+    buses in proportion to their annual heat load. Space and water heating
+    equipment share one heat bus. Rated thermal output is converted to the
+    input side of links by the link efficiency (boilers, resistive heaters)
+    or by the rated COP of the stock (heat pumps); solar thermal generators
+    stay on the output side.
+
+    In the stock year, ``mode`` sets the capacities:
+
+    - ``fixed``: complete stocks are fixed; otherwise the bounds apply;
+    - ``bounds``: lower bound (low estimate) to upper bound (high estimate);
+    - ``min``: lower bound only.
+
+    In later years, the surviving stock is added as non-extendable assets
+    (``"{asset} existing"``) and the original assets remain extendable for
+    new capacity.
+
+    Technologies without capacity data remain unconstrained. With myopic
+    foresight, later years inherit the stock from the previous horizon, so
+    only the stock year is supported.
+    """
+    mode = config.get("mode", "fixed")
+    estimate = config.get("estimate", "central")
+    if mode not in HISTORICAL_HEATING_MODES:
+        raise ValueError(f"Unknown historical heating capacity mode: {mode}")
+    if estimate not in HISTORICAL_HEATING_ESTIMATES:
+        raise ValueError(f"Unknown historical heating capacity estimate: {estimate}")
+
+    stock_year = capacities.stock_year.unique()
+    if len(stock_year) != 1 or (capacities.year != investment_year).any():
+        raise ValueError(
+            f"Historical heating capacities do not match planning horizon "
+            f"{investment_year}."
+        )
+    stock_year = int(stock_year[0])
+    historical = investment_year == stock_year
+
+    if foresight == "myopic" and not historical:
+        raise ValueError(
+            "Historical heating capacities after the stock year are not supported "
+            "with myopic foresight: the stock would be counted twice."
+        )
+
+    if mode == "bounds" and historical:
+        lower_estimate, upper_estimate = "low", "high"
+    else:
+        lower_estimate = upper_estimate = estimate
+
+    table = capacities.set_index(["node", "sector", "technology", "estimate"])
+    keys = table.index.droplevel("estimate").unique()
+    demand = _heat_bus_demand(n)
+    applied = []
+
+    for node, sector, technology in keys:
+        lower = table.loc[(node, sector, technology, lower_estimate)]
+        upper = table.loc[(node, sector, technology, upper_estimate)]
+        component, assets = _historical_heating_assets(n, node, sector, technology)
+
+        if assets.empty:
+            if lower.lower_thermal_mw > 0:
+                raise ValueError(
+                    f"Historical {sector} {technology} capacity at {node}, but "
+                    f"the model has no such assets."
+                )
+            continue
+
+        df = n.components[component].static
+        bus = df.bus1 if component == "Link" else df.bus
+        share = demand.reindex(bus[assets]).fillna(0.0).to_numpy()
+        share = (
+            share / share.sum()
+            if share.sum() > 0
+            else np.full(len(assets), 1 / len(assets))
+        )
+
+        fixed = historical and mode == "fixed" and bool(lower.complete)
+        upper_known = not np.isnan(upper.upper_thermal_mw)
+
+        for asset, s in zip(assets, share):
+            p_min = _rated_input(
+                n,
+                component,
+                asset,
+                s * lower.lower_thermal_mw,
+                s * lower.lower_input_mw,
+            )
+            p_max = (
+                _rated_input(
+                    n,
+                    component,
+                    asset,
+                    s * upper.upper_thermal_mw,
+                    s * upper.upper_input_mw,
+                )
+                if upper_known
+                else np.inf
+            )
+
+            if technology == "heat pump" and config.get("heat_pump_output_limit", True):
+                # Rated COP of the stock: accepted rows, else all rows.
+                if lower.lower_input_mw > 0:
+                    rated = lower.lower_thermal_mw, lower.lower_input_mw
+                else:
+                    rated = upper.upper_thermal_mw, upper.upper_input_mw
+                _limit_heat_pump_output(n, asset, *rated)
+
+            if not historical:
+                if p_min > 0:
+                    name = _add_existing_heating_asset(
+                        n, component, asset, p_min, stock_year
+                    )
+                    applied.append((sector, technology, name, p_min, p_min))
+                continue
+
+            if fixed:
+                df.loc[asset, ["p_nom", "p_nom_min", "p_nom_max"]] = p_min
+                df.loc[asset, "p_nom_extendable"] = False
+                applied.append((sector, technology, asset, p_min, p_min))
+            else:
+                df.loc[asset, "p_nom_min"] = p_min
+                if mode != "min":
+                    df.loc[asset, "p_nom_max"] = max(p_max, p_min)
+                df.loc[asset, "p_nom_extendable"] = True
+                applied.append(
+                    (
+                        sector,
+                        technology,
+                        asset,
+                        p_min,
+                        p_max if mode != "min" else np.inf,
+                    )
+                )
+
+    summary = pd.DataFrame(
+        applied, columns=["sector", "technology", "asset", "p_nom_min", "p_nom_max"]
+    )
+    if not summary.empty:
+        totals = (
+            summary.groupby(["sector", "technology"])[["p_nom_min", "p_nom_max"]]
+            .sum()
+            .div(1e3)
+        )
+        logger.info(
+            f"Historical heating capacities ({mode}, {estimate}, stock "
+            f"{stock_year}, year {investment_year}), input side in GW:\n"
+            f"{totals.round(2)}"
+        )
+
+    n.meta = {
+        **n.meta,
+        "historical_heating_capacities": {
+            "mode": mode,
+            "estimate": estimate,
+            "stock_year": stock_year,
+            "year": investment_year,
+        },
+    }
+
+
 def add_heat(
     n: pypsa.Network,
     costs: pd.DataFrame,
@@ -5155,6 +5415,20 @@ if __name__ == "__main__":
             ),
         }
         align_historical_heating_efficiencies(n, energy_totals)
+
+    # After all heating efficiencies are final: capacities are converted with them.
+    historical_capacities = options.get("historical_heating_capacities", {})
+    if historical_capacities.get("enable", False):
+        if not enable["heat"]:
+            raise ValueError("Historical heating capacities require the heat sector.")
+
+        add_historical_heating_capacities(
+            n,
+            pd.read_csv(snakemake.input.historical_heating_capacities),
+            historical_capacities,
+            investment_year,
+            foresight=snakemake.params.foresight,
+        )
 
     n.export_to_netcdf(snakemake.output.network)
 

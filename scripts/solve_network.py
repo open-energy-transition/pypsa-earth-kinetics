@@ -1569,6 +1569,43 @@ def add_waste_generation_constraint(n, snapshots):
             )
 
 
+HISTORICAL_HEAT_FUEL_PATTERNS = {
+    "electricity": r"(?:air|ground) heat pump$|resistive heater$",
+    "gas": r"gas boiler$",
+    "oil": r"oil boiler$",
+    "biomass": r"biomass boiler$",
+}
+
+
+def _bus_country(n):
+    bus_country = n.buses.location.map(n.buses.country)
+    return bus_country.replace("", np.nan).fillna(n.buses.country.replace("", np.nan))
+
+
+def historical_heat_fuel_assets(n, country, sector, fuel, bus_country=None):
+    """
+    Assets whose annual input (output for solar thermal) meets a historical
+    heating fuel target: component and asset names.
+    """
+    if bus_country is None:
+        bus_country = _bus_country(n)
+
+    if fuel == "solar thermal":
+        assets = n.generators.index[
+            n.generators.carrier.str.startswith(f"{sector} ")
+            & n.generators.carrier.str.endswith("solar thermal")
+            & n.generators.bus.map(bus_country).eq(country)
+        ]
+        return "Generator", assets
+
+    assets = n.links.index[
+        n.links.carrier.str.startswith(f"{sector} ")
+        & n.links.bus1.map(bus_country).eq(country)
+        & n.links.carrier.str.contains(HISTORICAL_HEAT_FUEL_PATTERNS[fuel])
+    ]
+    return "Link", assets
+
+
 def add_historical_heat_fuel_constraints(n, snapshots):
     """Constrain annual decentral heating fuel inputs and solar heat output."""
     targets = n.meta.get("historical_heat_fuel_targets", {})
@@ -1585,38 +1622,14 @@ def add_historical_heat_fuel_constraints(n, snapshots):
         raise ValueError("Historical heating calibration requires a full year.")
 
     weights = weights.rename_axis("snapshot").to_xarray()
-
-    bus_country = n.buses.location.map(n.buses.country)
-    bus_country = bus_country.replace("", np.nan).fillna(
-        n.buses.country.replace("", np.nan)
-    )
-
-    patterns = {
-        "electricity": r"(?:air|ground) heat pump$|resistive heater$",
-        "gas": r"gas boiler$",
-        "oil": r"oil boiler$",
-        "biomass": r"biomass boiler$",
-    }
+    bus_country = _bus_country(n)
 
     for country, sectors in targets.items():
         for sector, fuel_targets in sectors.items():
-            sector_links = n.links.carrier.str.startswith(
-                f"{sector} "
-            ) & n.links.bus1.map(bus_country).eq(country)
-
             for fuel, target in fuel_targets.items():
-                if fuel == "solar thermal":
-                    assets = n.generators.index[
-                        n.generators.carrier.str.startswith(f"{sector} ")
-                        & n.generators.carrier.str.endswith("solar thermal")
-                        & n.generators.bus.map(bus_country).eq(country)
-                    ]
-                    variable = "Generator-p"
-                else:
-                    assets = n.links.index[
-                        sector_links & n.links.carrier.str.contains(patterns[fuel])
-                    ]
-                    variable = "Link-p"
+                component, assets = historical_heat_fuel_assets(
+                    n, country, sector, fuel, bus_country
+                )
 
                 if assets.empty:
                     if target > 0:
@@ -1625,13 +1638,167 @@ def add_historical_heat_fuel_constraints(n, snapshots):
                         )
                     continue
 
-                dispatch = n.model[variable].loc[snapshots, assets]
+                dispatch = n.model[f"{component}-p"].loc[snapshots, assets]
                 energy = (dispatch * weights).sum()
 
                 n.model.add_constraints(
                     energy == target * 1e6,
                     name=f"historical_heat_{country}_{sector}_{fuel.replace(' ', '_')}",
                 )
+
+
+def check_historical_heating_feasibility(n):
+    """
+    Raise before solving if a historical heating fuel target exceeds what its
+    assets can use at their maximum capacity.
+
+    Only targets whose assets all have a finite maximum capacity (fixed or
+    ``p_nom_max``) are checked. Such a conflict means the capacity data and
+    the fuel statistics disagree; it is reported rather than relaxed.
+    """
+    targets = n.meta.get("historical_heat_fuel_targets", {})
+    if not targets:
+        return
+
+    weights = n.snapshot_weightings.generators
+    bus_country = _bus_country(n)
+    conflicts = []
+
+    for country, sectors in targets.items():
+        for sector, fuel_targets in sectors.items():
+            for fuel, target in fuel_targets.items():
+                component, assets = historical_heat_fuel_assets(
+                    n, country, sector, fuel, bus_country
+                )
+                if assets.empty:
+                    continue
+
+                static = n.components[component].static.loc[assets]
+                capacity = static.p_nom.where(
+                    ~static.p_nom_extendable, static.p_nom_max
+                )
+                if not np.isfinite(capacity).all():
+                    continue
+
+                p_max_pu = n.get_switchable_as_dense(component, "p_max_pu")[assets]
+                maximum = p_max_pu.mul(capacity).mul(weights, axis=0).sum().sum() / 1e6
+
+                if target > maximum * (1 + 1e-6):
+                    conflicts.append(
+                        f"{country} {sector} {fuel}: target {target:.2f} TWh, "
+                        f"maximum {maximum:.2f} TWh"
+                    )
+
+    if conflicts:
+        raise ValueError(
+            "Historical heating fuel targets exceed the maximum use of the "
+            "constrained heating capacities:\n" + "\n".join(conflicts)
+        )
+
+
+def report_heat_load_shedding(n, tolerance=1e-3):
+    """
+    Log load shedding on heat buses after solving (TWh by heat bus carrier).
+
+    Shedding below ``tolerance`` (TWh per carrier) is solver noise and
+    ignored.
+
+    With historical heating calibration, heat load shedding means the
+    historical heat supply is not reproduced: the result is not valid.
+    Returns the shedding by carrier.
+    """
+    shedding = n.generators.index[n.generators.carrier == "load shedding"]
+    if shedding.empty or n.generators_t.p.empty:
+        return pd.Series(dtype=float)
+
+    heat_buses = n.buses.index[n.buses.carrier.str.contains("heat")]
+    shedding = shedding[n.generators.bus[shedding].isin(heat_buses)]
+    energy = (
+        n.generators_t.p.reindex(columns=shedding, fill_value=0.0)
+        .mul(n.snapshot_weightings.generators, axis=0)
+        .sum()
+    )
+    by_carrier = (
+        energy.groupby(n.buses.carrier[n.generators.bus[shedding]].values).sum() / 1e6
+    )
+    by_carrier = by_carrier[by_carrier > tolerance]
+
+    if not by_carrier.empty:
+        calibrated = bool(
+            n.meta.get("historical_heat_fuel_targets")
+            or n.meta.get("historical_heating_capacities")
+        )
+        message = f"Load shedding on heat buses (TWh):\n{by_carrier.round(4)}"
+        if calibrated:
+            logger.error(
+                message + "\nThe historical heating calibration is not met; "
+                "this result is not a valid reproduction of historical heating."
+            )
+        else:
+            logger.warning(message)
+
+    return by_carrier
+
+
+def report_heat_storage_losses(n, threshold=0.01):
+    """
+    Log heat lost in decentral water tanks (charging minus discharging, TWh)
+    by sector, as a share of the decentral heat load.
+
+    Charging and discharging in the same snapshot dissipates heat. With annual
+    heating fuel targets, large losses show that the fuel use implies more
+    useful heat than the demand (e.g. heat pumps used instead of resistive
+    heaters for the same electricity), and the surplus is discarded. Losses
+    above ``threshold`` of the heat load are logged as a warning.
+    """
+    if n.links_t.p0.empty:
+        return pd.DataFrame()
+
+    weights = n.snapshot_weightings.generators
+    records = []
+    for sector in ("residential", "services"):
+        carriers = n.links.carrier
+        decentral = carriers.str.startswith(f"{sector} ")
+        chargers = n.links.index[
+            decentral & carriers.str.endswith("water tanks charger")
+        ]
+        dischargers = n.links.index[
+            decentral & carriers.str.endswith("water tanks discharger")
+        ]
+        heat_buses = n.buses.index[
+            n.buses.carrier.isin(
+                [f"{sector} rural heat", f"{sector} urban decentral heat"]
+            )
+        ]
+        if chargers.empty or heat_buses.empty:
+            continue
+
+        charged = n.links_t.p0.reindex(columns=chargers, fill_value=0.0)
+        discharged = -n.links_t.p1.reindex(columns=dischargers, fill_value=0.0)
+        loss = (charged.sum(axis=1) - discharged.sum(axis=1)).mul(weights).sum() / 1e6
+        load = (
+            n.get_switchable_as_dense("Load", "p_set")
+            .loc[:, n.loads.bus.isin(heat_buses)]
+            .sum(axis=1)
+            .mul(weights)
+            .sum()
+            / 1e6
+        )
+        records.append(
+            dict(sector=sector, loss_twh=loss, heat_load_twh=load, share=loss / load)
+        )
+
+    losses = pd.DataFrame(records).set_index("sector") if records else pd.DataFrame()
+    if not losses.empty:
+        message = f"Decentral heat storage losses:\n{losses.round(3)}"
+        if (losses.share > threshold).any():
+            logger.warning(
+                message + "\nHeat is discarded through storage: the heating fuel "
+                "use implies more useful heat than the demand."
+            )
+        else:
+            logger.info(message)
+    return losses
 
 
 def extra_functionality(n, snapshots):
@@ -1825,6 +1992,7 @@ if __name__ == "__main__":
         n_ref = None
 
     n = prepare_network(n, solve_opts, config=snakemake.config)
+    check_historical_heating_feasibility(n)
 
     n = solve_network(
         n,
@@ -1832,6 +2000,8 @@ if __name__ == "__main__":
         solving=snakemake.params.solving,
         log_fn=snakemake.log.solver,
     )
+    report_heat_load_shedding(n)
+    report_heat_storage_losses(n)
     n.meta = {
         **n.meta,
         **snakemake.config,

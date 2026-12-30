@@ -775,6 +775,44 @@ rule build_existing_heating_distribution:
         "../scripts/build_existing_heating_distribution.py"
 
 
+HISTORICAL_HEATING = config["sector"].get("historical_heating_capacities", {})
+
+
+rule build_historical_heating_capacities:
+    params:
+        options=HISTORICAL_HEATING,
+    input:
+        stock=[
+            "resources/" + RDIR + f"custom_datasets/heating_stock/{country}"
+            for country in HISTORICAL_HEATING.get("countries", [])
+        ],
+        areas=[
+            f"data/custom_datasets/heating_stock/{country}/areas.csv"
+            for country in HISTORICAL_HEATING.get("countries", [])
+            if os.path.exists(
+                f"data/custom_datasets/heating_stock/{country}/areas.csv"
+            )
+        ],
+        gadm_shapes="resources/" + RDIR + "shapes/gadm_shapes.geojson",
+        regions_onshore=rules.cluster_network.output.regions_onshore,
+        heat_demand=rules.prepare_heat_data.output.heat_demand,
+    output:
+        capacities="resources/"
+        + SECDIR
+        + "heating/historical_heating_capacities_s{simpl}_{clusters}_{planning_horizons}.csv",
+    threads: 1
+    resources:
+        mem_mb=2000,
+    log:
+        RESDIR
+        + "logs/build_historical_heating_capacities_s{simpl}_{clusters}_{planning_horizons}.log",
+    benchmark:
+        RESDIR
+        + "benchmarks/build_historical_heating_capacities/s{simpl}_{clusters}_{planning_horizons}"
+    script:
+        "../scripts/build_historical_heating_capacities.py"
+
+
 sector_enable = config["sector"]["enable"]
 
 TRANSPORT = {
@@ -809,6 +847,12 @@ rule prepare_sector_network:
     input:
         **branch(sector_enable["land_transport"], TRANSPORT),
         **branch(sector_enable["heat"], HEAT),
+        **branch(
+            sector_enable["heat"] and HISTORICAL_HEATING.get("enable", False),
+            {
+                "historical_heating_capacities": rules.build_historical_heating_capacities.output.capacities
+            },
+        ),
         **branch(
             config["custom_data"]["h2_underground"]
             or config["sector"]["hydrogen"]["underground_storage"]["enabled"],

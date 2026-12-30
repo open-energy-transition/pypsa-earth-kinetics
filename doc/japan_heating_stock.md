@@ -15,10 +15,11 @@ heating capacity constraints.
 
 ## Scope
 
-- Residential and services space and water heating, FY2023.
-- Data collection only; the model is not changed.
-- Not covered: district heat, biomass supply, spatial allocation and solar
-  thermal.
+- Residential and services space and water heating, FY2023, and the
+  share of this stock still in use in later years.
+- Used for historical heating capacity constraints (see
+  [historical heating capacities](historical_heating_capacities.md)).
+- Not covered: district heat, biomass supply and solar thermal.
 
 ## Workflow
 
@@ -41,7 +42,7 @@ snakemake -j1 build_custom_datasets
    `moe_household_co2_table_*`) and verifies its checksum.
 2. `build_custom_dataset` checks the checksums again, runs
    `scripts/custom_datasets/heating_stock_jp.py` and writes
-   `heating_stock.csv` and `heat_production.csv` to
+   `heating_stock.csv`, `heat_production.csv` and `survival.csv` to
    `resources/custom_datasets/heating_stock/JP/`.
 
 A source file saved manually at its registered path is used without
@@ -88,6 +89,19 @@ count, unit rating and efficiency. All parameters are in
 `assumptions.csv`. The stock is reported as installed; no utilisation
 factor is applied.
 
+**Survival.** The share of the FY2023 stock still in use in later years
+uses the same Weibull curve (central, low and high mean lifetime). The age
+structure comes from shipments, also where the stock itself comes from the
+survey. For technologies without shipments (electric and gas stoves,
+storage heaters, electric carpets and kotatsu, wood stoves), constant annual
+installations are assumed. Their lifetimes are assumptions without a
+source. Units in use in 2030 (central): room air conditioners 56%, EcoCute
+55%, gas appliances 48–51%, kerosene heaters 36–44%.
+
+**Operating mode.** Room and packaged air conditioners and gas engine heat
+pumps heat and cool with the same unit (`reversible`); all other
+technologies heat only.
+
 **Carrier mapping.** Kerosene and LPG map to `oil`, and city gas to
 `gas`. Gas appliances are split between city gas and LPG by the FY2023
 residential energy shares of the two fuels. Reversible air conditioners
@@ -112,7 +126,9 @@ shares are not used as heat production shares.
 and the 3 city classes in proportion to the survey's weighted units per
 household; services rows remain national. City class 3 (towns, villages
 and cities below 50,000) is a preliminary proxy for the model's rural
-heating.
+heating. `areas.csv` maps the 47 prefectures (GADM level 1) to the survey
+regions, following the survey's regional strata (MOE, source
+`moe_kateico2_regions`).
 
 **Heat production.** Residential final energy by end use and fuel from
 HPTCJ §7, multiplied by the number of households. Useful heat applies a
@@ -206,3 +222,22 @@ units from 2000 or earlier (7% in the survey vs. 3% from the curve).
 | Rated efficiencies | Catalogue values; part-load and seasonal performance ignored |
 | City gas vs. LPG | Energy shares applied to unit counts |
 | Heat production | Residential only, by fuel rather than by technology |
+
+## Use in the model
+
+With `historical_heating_capacities` enabled for JP and the default
+settings (`accepted_coverage: [comparable]`), the national bounds are as
+follows (GW thermal, central). Regional rows are used for residential
+technologies with survey data:
+
+| Sector | Technology | Lower bound | Upper bound adds | Upper bound |
+|---|---|---:|---|---:|
+| Residential | Heat pump | 493 | — (ground-source and floor heating: no data) | none |
+| Residential | Oil boiler | 113 | Kerosene and LPG water heaters (peak rating) | 808 |
+| Residential | Gas boiler | 68 | Gas water heaters and bath boilers (peak rating) | 1,187 |
+| Residential | Resistive heater | 58 | Electric carpets and kotatsu | 73 |
+| Residential | Biomass boiler | 1.8 (complete: fixed) | — | 1.8 |
+| Services | Heat pump | 0 | Packaged AC and commercial heat pump water heaters (include industry) | none (ground-source: no data) |
+| Services | Boilers, resistive heaters | — (no data: unconstrained) | — | — |
+
+Gas engine heat pumps have no model equivalent and are left out.

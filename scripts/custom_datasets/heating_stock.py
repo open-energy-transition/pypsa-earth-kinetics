@@ -5,8 +5,10 @@
 Country-agnostic parts of the historical heating stock dataset.
 
 Country modules (``heating_stock_<country>.py``) build a table with the
-columns in ``STOCK_COLUMNS``. This module provides the shared survival curve
-and the comparison with the heat statistics of PyPSA-Earth-Status.
+columns in ``STOCK_COLUMNS`` and, optionally, the share of the stock still in
+use in later years (``SURVIVAL_COLUMNS``). This module provides the shared
+survival curve and the comparison with the heat statistics of
+PyPSA-Earth-Status.
 
 Capacity definitions
 --------------------
@@ -42,6 +44,7 @@ STOCK_COLUMNS = [
     "technology",
     "model_technology",
     "model_carrier",
+    "operating_mode",
     "data_basis",
     "equipment_count",
     "equipment_count_low",
@@ -56,6 +59,20 @@ STOCK_COLUMNS = [
     "estimation_method",
     "coverage_flag",
     "notes",
+]
+
+# operating_mode values
+HEATING = "heating"  # heating only (space or water)
+COOLING = "cooling"  # cooling only
+REVERSIBLE = "reversible"  # one unit heats or cools, e.g. air conditioners
+
+SURVIVAL_COLUMNS = [
+    "technology",
+    "year",
+    "surviving_share",
+    "surviving_share_low",
+    "surviving_share_high",
+    "basis",
 ]
 
 # data_basis values
@@ -113,10 +130,45 @@ def stock_from_shipments(shipments, mean_lifetime, reference_year, shape=2.0):
     shape : float
         Weibull shape parameter.
     """
-    scale = mean_lifetime / gamma(1 + 1 / shape)
-    age = reference_year - shipments.index.to_numpy()
-    survival = np.exp(-((np.clip(age, 0, None) / scale) ** shape))
+    survival = weibull_survival(
+        reference_year - shipments.index.to_numpy(), mean_lifetime, shape
+    )
     return float((shipments.to_numpy() * survival).sum())
+
+
+def weibull_survival(age, mean_lifetime, shape=2.0):
+    """Share of units still in use at ``age`` years (Weibull, given mean)."""
+    scale = mean_lifetime / gamma(1 + 1 / shape)
+    return np.exp(-((np.clip(np.asarray(age, dtype=float), 0, None) / scale) ** shape))
+
+
+def surviving_share(
+    mean_lifetime, reference_year, year, shape=2.0, shipments=None, max_age=100
+):
+    """
+    Share of the ``reference_year`` stock still in use in ``year``.
+
+    No units installed after ``reference_year`` are counted. The age
+    structure of the stock comes from annual ``shipments`` (pd.Series indexed
+    by year) where available; otherwise constant annual installations over
+    ``max_age`` years are assumed (steady state).
+    """
+    if year < reference_year:
+        raise ValueError(f"Year {year} is before the stock year {reference_year}.")
+
+    if shipments is None:
+        vintages = np.arange(reference_year - max_age, reference_year + 1)
+        weights = np.ones(len(vintages))
+    else:
+        shipments = shipments[shipments.index <= reference_year]
+        vintages, weights = shipments.index.to_numpy(), shipments.to_numpy()
+
+    def stock(in_year):
+        return (
+            weights * weibull_survival(in_year - vintages, mean_lifetime, shape)
+        ).sum()
+
+    return float(stock(year) / stock(reference_year))
 
 
 def missing_row(reference_year, geography, sector, end_use, technology, model_tech):
@@ -133,6 +185,7 @@ def missing_row(reference_year, geography, sector, end_use, technology, model_te
         end_use=end_use,
         technology=technology,
         model_technology=model_tech,
+        operating_mode=HEATING,
         data_basis=MISSING,
         coverage_flag=NO_DATA,
         notes="no source found; capacity unknown, not zero",

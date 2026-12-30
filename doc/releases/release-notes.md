@@ -18,6 +18,8 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Introduce optional historical heating fuel mix constraints and preserve calibration metadata in myopic workflows [PR #2189](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2189).
 
+* Introduce optional historical heating capacity constraints from an installed equipment stock: fixed or bounded capacities in the stock year, surviving stock as existing capacity in later years, regional allocation, and diagnostics for infeasible fuel targets, heat load shedding and heat discarded through storage; add survival shares and the prefecture-to-region mapping to the Japan heating stock dataset.
+
 * Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
 
 * Revise Japan heating conversion efficiencies and services heating end-use shares using sourced seasonal efficiencies and revised UNSD statistics, apply the reconstruction efficiencies to decentral boilers under historical heating fuel constraints while preserving thermal capacities and output-based capacity costs, and document Japan heating and cooling reference data [PR #84](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/84).

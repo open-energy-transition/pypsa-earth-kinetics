@@ -329,6 +329,14 @@ sector:
   oil_boilers: true
   enforce_historical_heat_fuel_mix: true
   biomass_boilers: true
+  historical_heating_capacities:
+    enable: false # true requires the heating_stock custom dataset for JP (see doc/japan_heating_stock.md)
+    countries: ["JP"]
+    mode: fixed
+    estimate: central
+    accepted_coverage: [comparable]
+    regional: true
+    heat_pump_output_limit: true
   chp: false
   micro_chp: false
 

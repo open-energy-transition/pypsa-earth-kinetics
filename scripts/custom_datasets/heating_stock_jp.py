@@ -15,6 +15,7 @@ in ``data/custom_datasets/heating_stock/JP/sources.csv``:
    and LPG by the residential energy shares.
 4. Regional and city-class rows for technologies covered by the survey.
 5. Residential final energy and useful heat by end use and fuel.
+6. Share of the stock still in use in later years (survival).
 
 Requires ``pdftotext`` (poppler) on the PATH to read the HPTCJ tables.
 """
@@ -29,20 +30,26 @@ import pandas as pd
 
 from .heating_stock import (
     COMPARABLE,
+    HEATING,
     INCLUDES_INDUSTRY,
     NO_MODEL_EQUIVALENT,
     PEAK_RATING,
     PERSONAL_HEATING,
+    REVERSIBLE,
     SHIPMENTS,
     STOCK_COLUMNS,
     SURVEY,
+    SURVIVAL_COLUMNS,
     missing_row,
     stock_from_shipments,
+    surviving_share,
 )
 
 logger = logging.getLogger(__name__)
 
 REFERENCE_YEAR = 2023
+# Years of the survival table (share of the REFERENCE_YEAR stock in use).
+SURVIVAL_YEARS = range(REFERENCE_YEAR, 2051)
 KWH_PER_MCAL = 1.163
 BOUNDS = ("value_num", "low_num", "high_num")
 
@@ -271,6 +278,13 @@ TECHNOLOGY_MAP = {
         "gas",
         None,
     ),
+}
+
+# Air conditioners heat and cool with the same unit.
+REVERSIBLE_TECHNOLOGIES = {
+    "room air conditioner",
+    "packaged air conditioner",
+    "gas engine heat pump air conditioner",
 }
 
 # Technologies without source data: (sector, end_use, technology, model
@@ -696,7 +710,14 @@ def build_stock(sources, assumptions):
             parts = [(1.0, carrier, model_tech, None)]
 
         for factor, part_carrier, part_tech, label in parts:
-            row = dict(base, model_carrier=part_carrier, model_technology=part_tech)
+            row = dict(
+                base,
+                model_carrier=part_carrier,
+                model_technology=part_tech,
+                operating_mode=(
+                    REVERSIBLE if technology in REVERSIBLE_TECHNOLOGIES else HEATING
+                ),
+            )
             for name, values in (
                 ("equipment_count", units),
                 ("input_capacity", inputs),
@@ -771,6 +792,50 @@ def distribute(national, survey):
     return pd.DataFrame(rows, columns=STOCK_COLUMNS)
 
 
+def build_survival(sources, assumptions):
+    """
+    Share of the FY2023 stock of each technology still in use in later years.
+
+    Uses the Weibull survival curve of the stock (central, low and high mean
+    lifetime). The age structure comes from annual shipments where available
+    (also for technologies whose stock is taken from the survey); otherwise
+    constant annual installations are assumed. Units installed after FY2023
+    are not counted.
+    """
+    shipments = sources["hptcj_shipments"]
+    shape = _assumption(assumptions, "*", "weibull_shape").value_num
+    rows = []
+    for technology, (*_, model_tech) in TECHNOLOGY_MAP.items():
+        if model_tech is None:
+            continue
+        life = _assumption(assumptions, technology, "mean_lifetime")
+        if technology in set(shipments.technology):
+            series, basis = annual_shipments(shipments, technology), SHIPMENTS
+        else:
+            series, basis = None, "steady state"
+        for year in SURVIVAL_YEARS:
+            share = {
+                b: surviving_share(
+                    life[b], REFERENCE_YEAR, year, shape, shipments=series
+                )
+                for b in BOUNDS
+            }
+            rows.append(
+                dict(
+                    technology=technology,
+                    year=year,
+                    surviving_share=share["value_num"],
+                    surviving_share_low=share["low_num"],
+                    surviving_share_high=share["high_num"],
+                    basis=basis,
+                )
+            )
+    survival = pd.DataFrame(rows, columns=SURVIVAL_COLUMNS)
+    share_columns = [c for c in SURVIVAL_COLUMNS if c.startswith("surviving")]
+    survival[share_columns] = survival[share_columns].round(4)
+    return survival
+
+
 # --- Heat production -------------------------------------------------------
 
 
@@ -839,6 +904,7 @@ def build(files, data_dir, output_dir):
 
     - ``heating_stock.csv``: stock and capacity by technology and area.
     - ``heat_production.csv``: residential final energy and useful heat.
+    - ``survival.csv``: share of the stock still in use in later years.
     - ``extracts/``: source tables as parsed, for inspection.
     """
     sources = load_sources(files)
@@ -853,4 +919,7 @@ def build(files, data_dir, output_dir):
     )
     build_heat_production(sources, assumptions).to_csv(
         output_dir / "heat_production.csv", index=False
+    )
+    build_survival(sources, assumptions).to_csv(
+        output_dir / "survival.csv", index=False
     )

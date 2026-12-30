@@ -11,6 +11,11 @@ kerosene fan heater,mean_lifetime,10,years,8.0,13.0,assumption,No source found
 packaged air conditioner,mean_lifetime,15,years,13.0,18.0,assumption,Tax depreciation life of 13 years for HVAC equipment used as lower bound; verify
 commercial heat pump water heater,mean_lifetime,15,years,12.0,18.0,assumption,No source found
 gas engine heat pump air conditioner,mean_lifetime,13,years,10.0,15.0,assumption,No source found
+electric stove,mean_lifetime,10,years,8.0,13.0,assumption,No source found; as kerosene stove. Used only for survival after FY2023 (stock from survey)
+electric carpet or kotatsu,mean_lifetime,10,years,8.0,13.0,assumption,No source found. Used only for survival after FY2023 (stock from survey)
+electric storage heater,mean_lifetime,20,years,15.0,25.0,assumption,No source found; fixed storage heaters outlast portable heaters. Used only for survival after FY2023 (stock from survey)
+gas stove,mean_lifetime,10,years,8.0,13.0,assumption,No source found; as kerosene stove. Used only for survival after FY2023 (stock from survey)
+wood stove,mean_lifetime,20,years,15.0,30.0,assumption,No source found. Used only for survival after FY2023 (stock from survey)
 *,weibull_shape,2,-,1.5,3.0,assumption,Shape of survival curve for all technologies
 room air conditioner,thermal_output_per_unit,3.6,kW,3.2,4.0,meti_seidou_ts2013; assumption,"Rated heating output. METI split-type outdoor unit shipments 2013: <=4.0 kW 78%, 4.0-7.1 kW 13%, >7.1 kW 10% (stable 2009-2013); room ACs = <=4.0 kW class plus most of 4.0-7.1 kW class -> mean cooling 2.7-3.2 kW, assuming class means 2.5-2.8 and 5.6 kW (assumption). Heating/cooling ratio ~1.2 typical of catalogue ratings (assumption)"
 heat pump water heater (EcoCute),thermal_output_per_unit,4.5,kW,4.1,6.0,mfr_ecocute_specs,370 L class 4.1-4.5 kW; 460-550 L class 5.1-7.2 kW (JIS C 9220 conditions)
