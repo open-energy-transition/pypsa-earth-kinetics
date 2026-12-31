@@ -20,6 +20,10 @@ This changelog documents KINETICS-specific changes. Upstream PyPSA-Earth changes
 
 * Calibrate industrial process emissions for Japan using the NIES 2025 national inventory (FY2023 data), with industry-specific projections for future planning horizons. [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58)
 
+* Include unspecified industrial subsectors in the Japan energy demand calibration. [PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
+* Disable CCS infrastructure and capture-enabled hydrogen production in the Japan FY2023 historical scenario to reflect the absence of installed CCS capacity. [PR #85](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/85)
+
 **Minor Changes and bug-fixing**
 
 * Japan scenarios now use the cutout name `cutout-2023-era5.nc` derived from the configured snapshots. An existing `cutout-2013-era5.nc` can be renamed if it already contains the required 2023 weather data and spatial coverage. [PR #90](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/90)

@@ -13,7 +13,13 @@ from pathlib import Path
 import country_converter as coco
 import pandas as pd
 from _helpers import aggregate_fuels, get_conv_factors, read_csv_nafix
-from unsd import WASTE_FUELS, prepare_demand_rows, select_industry
+from industrial_fuel_data import (
+    FLOW_COLUMNS,
+    build_secondary_fuel_flows,
+    industrial_demand_by_commodity,
+    secondary_fuel_balance,
+)
+from unsd import WASTE_FUELS, convert_to_twh, prepare_demand_rows, select_industry
 
 # def calc_industry_base(df):
 
@@ -24,31 +30,12 @@ def calculate_end_values(df):
 
 def create_industry_base_totals(df):
     if "Quantity_TWh" not in df.columns:
-        # Converting values of mass (ktons) to energy (TWh)
-        index_mass = df.loc[df["Unit"] == "Metric tons,  thousand"].index
-        df.loc[index_mass, "Quantity_TWh"] = df.loc[index_mass].apply(
-            lambda x: x["Quantity"]
-            * fuels_conv_toTWh.get(x["Commodity"], float("nan")),
-            axis=1,
-        )
-
-        # Converting values of energy (GWh) to energy (TWh)
-        index_energy = df[df["Unit"] == "Kilowatt-hours, million"].index
-        df.loc[index_energy, "Quantity_TWh"] = df.loc[index_energy].apply(
-            lambda x: x["Quantity"] / 1e3, axis=1
-        )
-
-        # Converting values of energy (TJ) to energy (TWh)
-        index_energy_TJ = df[df["Unit"] == "Terajoules"].index
-        df.loc[index_energy_TJ, "Quantity_TWh"] = df.loc[index_energy_TJ].apply(
-            lambda x: x["Quantity"] / 3600, axis=1
-        )
-
-        # Converting values of volume (thousand m3) to energy (TWh)
-        index_volume = df[df["Unit"] == "Cubic metres, thousand"].index
-        df.loc[index_volume, "Quantity_TWh"] = df.loc[index_volume].apply(
-            lambda x: x["Quantity"] * fuels_conv_toTWh[x["Commodity"]], axis=1
-        )
+        # Legacy industry data allow missing mass factors but not volume factors.
+        volume = df.loc[df.Unit.eq("Cubic metres, thousand"), "Commodity"]
+        missing = set(volume) - fuels_conv_toTWh.keys()
+        if missing:
+            raise KeyError(f"Missing fuel conversion factors: {sorted(missing)}")
+        df["Quantity_TWh"] = convert_to_twh(df, fuels_conv_toTWh)["Quantity_TWh"]
 
     df["carrier"] = df["Commodity"].map(fuel_dict)
 
@@ -69,7 +56,9 @@ def create_industry_base_totals(df):
         print(
             "unspecified industries are not included, check thoroughly as values sometimes significant for some countries"
         )
-        industry_totals_base.drop("other", axis=1)
+        industry_totals_base = industry_totals_base.drop(
+            columns="other", errors="ignore"
+        )
 
     industry_totals_base = industry_totals_base.rename(
         columns={"paper, pulp and print": "paper pulp and print"}
@@ -224,3 +213,21 @@ if __name__ == "__main__":
 
     # Export the industry totals dataframe
     industry_totals_base.to_csv(snakemake.output["base_industry_totals"])
+
+    # Preserve the commodity observations used by the aggregated demand.
+    industrial_demand_by_commodity(df_yr, include_other).to_csv(
+        snakemake.output["industrial_demand_by_commodity"], index=False
+    )
+
+    # Do not infer unreported production or mix reference years for balances.
+    secondary_flows = (
+        build_secondary_fuel_flows(
+            Path(sdmx_structure).parent, countries, year, fuels_conv_toTWh
+        )
+        if sdmx_structure
+        else pd.DataFrame(columns=FLOW_COLUMNS)
+    )
+    secondary_flows.to_csv(snakemake.output["secondary_fuel_flows"], index=False)
+    secondary_fuel_balance(secondary_flows).to_csv(
+        snakemake.output["secondary_fuel_balance"], index=False
+    )
