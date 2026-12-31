@@ -162,6 +162,8 @@ def prepare_heat_data(n: pypsa.Network) -> tuple:
         calibrated = energy_totals[marker].eq(1)
 
         for use in ("space", "water"):
+            cols = [f"total {sector} {use}", f"electricity {sector} {use}"]
+            energy_totals[cols] = energy_totals[cols].astype(float)
             energy_totals.loc[calibrated, f"total {sector} {use}"] = energy_totals.loc[
                 calibrated, f"useful {sector} {use}"
             ]
@@ -224,7 +226,7 @@ def prepare_heat_data(n: pypsa.Network) -> tuple:
     # electric_nodes = n.loads.index[n.loads.carrier == "electricity"]
     # n.loads_t.p_set[electric_nodes] = (
     #     n.loads_t.p_set[electric_nodes]
-    #     - electric_heat_supply.groupby(level=1, axis=1).sum()[electric_nodes]
+    #     - electric_heat_supply.T.groupby(level=1).sum().T[electric_nodes]
     # )
 
     return (
