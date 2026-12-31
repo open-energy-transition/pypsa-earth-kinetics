@@ -16,6 +16,7 @@ test:
 	snakemake -c4 solve_sector_networks --configfile config.tutorial.yaml test/config.myopic.yaml $(VALIDATION_TEST_CONFIG)
 	snakemake -c4 solve_all_networks --configfile config.tutorial.yaml test/config.custom.yaml $(VALIDATION_TEST_CONFIG)
 	snakemake -c4 solve_all_networks --configfile config.tutorial.yaml test/config.landlock.yaml $(VALIDATION_TEST_CONFIG)
+	snakemake -c4 solve_all_networks --configfile config.tutorial.yaml test/config.historical.yaml $(VALIDATION_TEST_CONFIG)
 	echo "All tests completed successfully."
 
 setup:
@@ -28,6 +29,7 @@ clean:
 	snakemake -j1 solve_all_networks --delete-all-output --configfile config.tutorial.yaml configs/scenarios/config.NG.yaml
 	snakemake -j1 solve_all_networks_monte --delete-all-output --configfile test/config.monte_carlo.yaml
 	snakemake -j1 run_all_scenarios --delete-all-output --configfile test/config.landlock.yaml
+	snakemake -j1 solve_all_networks --delete-all-output --configfile config.tutorial.yaml test/config.historical.yaml
 	snakemake -j1 solve_sector_networks --delete-all-output --configfile test/config.sector.yaml
 	snakemake -j1 solve_sector_networks --delete-all-output --configfile config.tutorial.yaml test/config.myopic.yaml
 	echo "Clean-up complete."

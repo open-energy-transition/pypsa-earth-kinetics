@@ -74,7 +74,7 @@ def resolve_databundle_sources(
     references = {
         bundle["datasource"]
         for bundle in bundles.values()
-        if "datasource" in bundle and bundle.get("tutorial", False) == tutorial
+        if "datasource" in bundle and bundle.get("tutorial", False) in (tutorial, "any")
     }
 
     unknown = set(dataset_versions) - references

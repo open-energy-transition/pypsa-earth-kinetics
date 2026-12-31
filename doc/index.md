@@ -102,7 +102,8 @@ There are multiple ways to get involved and learn more about our work:
 
 ### Releases
 
-- [Release Notes](releases/release-notes.md) - List of new features and changes for each release of PyPSA-Earth model
+- [KINETICS Release Notes](releases/kinetics-release-notes.md) - KINETICS-specific features, calibration updates and fixes
+- [PyPSA-Earth Release Notes](releases/release-notes.md) - Original upstream release notes
 - [Maintenance](releases/maintenance-notes.md) - Technical notes of code and data maintenance
 
 ### API Reference

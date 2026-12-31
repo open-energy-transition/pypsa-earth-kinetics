@@ -115,6 +115,7 @@ Relevant Settings
 
         biomass_transport:
         biomass_transport_default_cost:
+        biomass_potential_scenario:
         solid_biomass_potential:
         biogas_potential:
 
@@ -1258,7 +1259,121 @@ def define_spatial(nodes: list, options: dict) -> SimpleNamespace:
     return spatial
 
 
-def add_biomass(n: pypsa.Network, costs: pd.DataFrame) -> None:
+BIOMASS_POTENTIAL_CARRIERS = ["solid_biomass", "biogas"]
+
+
+def select_country_potentials(
+    potentials: pd.DataFrame,
+    countries: list[str],
+    year: int,
+    scenario: str,
+    fallback_potentials: pd.DataFrame,
+) -> pd.DataFrame:
+    """Select and interpolate annual national potentials in TWh/a."""
+    if scenario not in {"BAU", "TSS"}:
+        raise ValueError(f"Unknown LUT-Bioenergy scenario: {scenario}")
+
+    if not 2015 <= year <= 2050:
+        raise ValueError(
+            f"Planning horizon {year} is outside LUT coverage (2015-2050)."
+        )
+
+    countries = pd.Index(countries).unique()
+
+    data = potentials.loc[
+        potentials["scenario"].eq(scenario) & potentials["country"].isin(countries)
+    ]
+
+    if data.duplicated(["country", "year"]).any():
+        raise ValueError("Duplicate country-year biomass potentials.")
+
+    lower = year - (year - 2015) % 5
+    upper = min(lower + 5, 2050)
+
+    def get_year(reference_year):
+        values = (
+            data.loc[data["year"].eq(reference_year)]
+            .set_index("country")[BIOMASS_POTENTIAL_CARRIERS]
+            .reindex(countries)
+        )
+
+        return values.astype(float).where(np.isfinite(values) & values.ge(0))
+
+    before = get_year(lower)
+
+    if year == lower:
+        selected = before.copy()
+    else:
+        after = get_year(upper)
+        weight = (year - lower) / (upper - lower)
+        selected = before * (1 - weight) + after * weight
+
+    for carrier in BIOMASS_POTENTIAL_CARRIERS:
+        missing = selected[carrier].isna()
+        fallback = fallback_potentials[carrier]
+
+        for country in selected.index[missing]:
+            logger.warning(
+                "Missing or invalid LUT-Bioenergy %s potential for %s "
+                "(%s, %s). Using configured fallback of %.2f TWh/a.",
+                carrier,
+                country,
+                scenario,
+                year,
+                fallback.at[country],
+            )
+
+        selected[carrier] = selected[carrier].fillna(fallback)
+
+    return selected
+
+
+def allocate_country_potential(
+    potential: pd.Series,
+    node_countries: pd.Series,
+    node_to_bus: pd.Series,
+) -> pd.Series:
+    """Allocate annual national potentials equally among country nodes."""
+    if not node_countries.index.is_unique:
+        raise ValueError("Duplicate nodes in country mapping.")
+
+    node_to_bus = node_to_bus.reindex(node_countries.index)
+
+    if node_countries.isna().any() or node_to_bus.isna().any():
+        raise ValueError("Incomplete biomass node mapping.")
+
+    missing = node_countries.unique()
+    missing = pd.Index(missing).difference(potential.index)
+
+    if not missing.empty:
+        raise ValueError(
+            f"Missing biomass potentials for countries: {missing.tolist()}"
+        )
+
+    unallocated = potential.index.difference(node_countries.unique())
+
+    if not unallocated.empty:
+        raise ValueError(f"No model nodes for countries: {unallocated.tolist()}")
+
+    counts = node_countries.value_counts()
+
+    nodal_potential = node_countries.map(potential) / node_countries.map(counts)
+
+    # Multiple nodes may share a single non-spatial resource bus.
+    allocated = nodal_potential.groupby(node_to_bus).sum()
+
+    if not np.isclose(allocated.sum(), potential.sum()):
+        raise ValueError("Biomass potential is not conserved during allocation.")
+
+    return allocated
+
+
+def add_biomass(
+    n: pypsa.Network,
+    costs: pd.DataFrame,
+    node_countries: pd.Series,
+    investment_year: int,
+) -> None:
     """
     Add biomass and biogas potentials to the network.
 
@@ -1275,35 +1390,76 @@ def add_biomass(n: pypsa.Network, costs: pd.DataFrame) -> None:
     """
     logger.info("adding biomass")
 
-    # TODO get biomass potentials dataset and enable spatially resolved potentials
-
-    # Get biomass and biogas potentials from config and convert from TWh to MWh
     n_years = n.snapshot_weightings.generators.sum() / 8760.0
 
-    potentials = {
-        name: float(snakemake.params.sector_options[name])
-        for name in ("solid_biomass_potential", "biogas_potential")
-    }
+    scenario = options["biomass_potential_scenario"]
 
-    for name, potential in potentials.items():
+    if scenario not in {"BAU", "TSS", "manual"}:
+        raise ValueError("biomass_potential_scenario must be BAU, TSS or manual.")
+
+    node_shares = node_countries.value_counts(normalize=True)
+
+    manual_potentials = {}
+
+    for carrier in BIOMASS_POTENTIAL_CARRIERS:
+        name = f"{carrier}_potential"
+        potential = float(options[name])
+
         if np.isnan(potential) or potential < 0:
             raise ValueError(f"{name} must be non-negative or infinite.")
 
-    biomass_pot = potentials["solid_biomass_potential"] * 1e6 * n_years  # MWh
-    biogas_pot = potentials["biogas_potential"] * 1e6 * n_years  # MWh
-    logger.info("Biomass and Biogas potential fetched from config")
+        manual_potentials[carrier] = node_shares * potential
 
-    # Convert from total to nodal potentials,
-    biomass_pot_spatial = biomass_pot / len(spatial.biomass.nodes)
-    biogas_pot_spatial = biogas_pot / len(spatial.gas.biogas)
-    logger.info("Biomass potentials spatially resolved equally across all nodes")
+    manual_potentials = pd.DataFrame(manual_potentials)
+
+    if scenario == "manual":
+        national = manual_potentials
+    else:
+        potentials = read_csv_nafix(
+            snakemake.input.biomass_potentials,
+            keep_default_na=False,
+            na_values=[""],
+        )
+
+        national = select_country_potentials(
+            potentials,
+            node_shares.index,
+            investment_year,
+            scenario,
+            manual_potentials,
+        )
+
+    biomass_pot_spatial = (
+        allocate_country_potential(
+            national["solid_biomass"],
+            node_countries,
+            spatial.biomass.df["nodes"],
+        )
+        * 1e6
+        * n_years
+    )
+
+    biogas_pot_spatial = (
+        allocate_country_potential(
+            national["biogas"],
+            node_countries,
+            spatial.gas.df["biogas"],
+        )
+        * 1e6
+        * n_years
+    )
+
+    logger.info(
+        "Biomass %s potentials for %s [TWh/a]:\n%s",
+        scenario,
+        investment_year,
+        national.to_string(),
+    )
 
     n.add("Carrier", "biogas")
     n.add("Carrier", "solid biomass")
 
-    n.add(
-        "Bus", spatial.gas.biogas, location=spatial.biomass.locations, carrier="biogas"
-    )
+    n.add("Bus", spatial.gas.biogas, location=spatial.gas.locations, carrier="biogas")
 
     biomass_nodes = pd.Index(spatial.biomass.nodes)
     biomass_locations = pd.Series(spatial.biomass.locations, index=biomass_nodes)
@@ -1341,26 +1497,23 @@ def add_biomass(n: pypsa.Network, costs: pd.DataFrame) -> None:
 
     # Supply potentials are specified in TWh per optimization year.
     # Generator.e_sum_max limits weighted energy production in MWh.
-    if biomass_pot > 0:
-        n.add(
-            "Generator",
-            spatial.biomass.nodes,
-            bus=spatial.biomass.nodes,
-            carrier="solid biomass",
-            p_nom_extendable=True,
-            marginal_cost=costs.at["solid biomass", "fuel"],
-            e_sum_max=biomass_pot_spatial,
-        )
+    for carrier, potential in [
+        ("solid biomass", biomass_pot_spatial),
+        ("biogas", biogas_pot_spatial),
+    ]:
+        potential = potential[potential.gt(0)]
 
-    if biogas_pot > 0:
+        if potential.empty:
+            continue
+
         n.add(
             "Generator",
-            spatial.gas.biogas,
-            bus=spatial.gas.biogas,
-            carrier="biogas",
+            potential.index,
+            bus=potential.index,
+            carrier=carrier,
             p_nom_extendable=True,
-            marginal_cost=costs.at["biogas", "fuel"],
-            e_sum_max=biogas_pot_spatial,
+            marginal_cost=costs.at[carrier, "fuel"],
+            e_sum_max=potential,
         )
 
     biomass_gen = "biomass EOP"
@@ -1527,6 +1680,30 @@ def add_biomass(n: pypsa.Network, costs: pd.DataFrame) -> None:
             biomass_chp_cc = urban_central + " urban central solid biomass CHP CC"
             n.links.loc[biomass_chp_cc, "sector"] = "power_and_heat_generation"
             n.links.loc[biomass_chp_cc, "subsector"] = "chp"
+
+
+def warn_biomass_demand_shortfall(n: pypsa.Network) -> None:
+    """Warn when fixed biomass demand exceeds the modeled resource potential."""
+    biomass_buses = pd.Index(spatial.biomass.nodes).union(spatial.biomass.industry)
+    loads = n.loads.index[n.loads.bus.isin(biomass_buses)]
+
+    if loads.empty:
+        return
+
+    demand = (
+        n.get_switchable_as_dense("Load", "p_set", inds=loads)
+        .mul(n.snapshot_weightings.generators, axis=0)
+        .sum()
+    )
+    supply = n.generators.loc[n.generators.carrier.eq("solid biomass"), "e_sum_max"]
+
+    if demand.sum() > supply.sum():
+        logger.warning(
+            "Fixed solid biomass demand (%.2f TWh) exceeds the modeled "
+            "resource potential (%.2f TWh).",
+            demand.sum() / 1e6,
+            supply.sum() / 1e6,
+        )
 
 
 def add_co2(n: pypsa.Network, costs: pd.DataFrame, co2_network: bool) -> None:
@@ -1888,9 +2065,8 @@ def add_aviation(
     ind = pd.DataFrame(n.buses.index[n.buses.carrier == "AC"])
 
     ind = ind.set_index(n.buses.index[n.buses.carrier == "AC"])
-    airports["p_set"] = (
-        airports["fraction"] * airports["country"].map(aviation_demand) * 1e6 / 8760
-    )
+    airport_demand = airports["country"].map(aviation_demand).astype(float)
+    airports["p_set"] = airports["fraction"] * airport_demand * 1e6 / 8760
 
     airports = pd.concat([airports, ind])
 
@@ -2034,10 +2210,11 @@ def add_shipping(
     ind = pd.DataFrame(n.buses.index[n.buses.carrier == "AC"])
     ind = ind.set_index(n.buses.index[n.buses.carrier == "AC"])
 
+    port_demand = ports["country"].map(navigation_demand).astype(float)
     ports["p_set"] = (
         shipping_hydrogen_share
         * ports["fraction"]
-        * ports["country"].map(navigation_demand)
+        * port_demand
         * efficiency
         * 1e6
         / 8760
@@ -2046,9 +2223,7 @@ def add_shipping(
 
     # map the country demand per port before aggregating to nodes, since
     # summing the "country" column joins the codes (e.g. "EGEG")
-    ports["navigation_p_set"] = (
-        ports["fraction"] * ports["country"].map(navigation_demand) * 1e6 / 8760
-    )
+    ports["navigation_p_set"] = ports["fraction"] * port_demand * 1e6 / 8760
 
     ports = pd.concat([ports, ind]).drop(["Bus", "name"], axis=1, errors="ignore")
 
@@ -2493,13 +2668,10 @@ def add_industry(
             p_nom_extendable=True,
             efficiency=1.0,
             efficiency2=costs.at["coal", "CO2 intensity"],
+            country=_country_for_nodes(n, active_nodes).to_numpy(),
+            sector="industry",
+            subsector=normalized_subsector,
         )
-
-        n.links.loc[industry_buses, "country"] = _country_for_nodes(
-            n, active_nodes
-        ).to_numpy()
-        n.links.loc[industry_buses, "sector"] = "industry"
-        n.links.loc[industry_buses, "subsector"] = normalized_subsector
 
     # Industrial waste consumption by subsector.
     if (
@@ -2808,18 +2980,17 @@ def align_temporal_profile(
     ):
         raise ValueError("Cannot align temporal profiles with non-datetime snapshots.")
 
-    if len(snapshots) < 2:
-        raise ValueError("Cannot infer snapshot duration.")
+    target_frequency = snapshots.freqstr
 
-    target_frequency = snapshots[1] - snapshots[0]
+    if target_frequency is None and len(snapshots) >= 3:
+        target_frequency = pd.infer_freq(snapshots)
 
-    if (
-        target_frequency <= pd.Timedelta(0)
-        or not (snapshots[1:] - snapshots[:-1] == target_frequency).all()
-    ):
-        raise ValueError("Network snapshots must be regularly spaced.")
+    if target_frequency is None:
+        raise ValueError(
+            "Cannot infer the network snapshot frequency required "
+            "to align temporal profiles."
+        )
 
-    # Align aggregation intervals with the actual network snapshots.
     resampler = profile.resample(
         target_frequency,
         origin=snapshots[0],
@@ -4412,11 +4583,7 @@ def add_residential(
     )
 
 
-def add_electricity_distribution_grid(
-    n: pypsa.Network,
-    costs: pd.DataFrame,
-    demand_includes_distribution_losses: bool,
-) -> None:
+def add_electricity_distribution_grid(n: pypsa.Network, costs: pd.DataFrame) -> None:
     """
     Add electricity distribution grid to the network
 
@@ -4427,9 +4594,6 @@ def add_electricity_distribution_grid(
     costs: pd.DataFrame
         DataFrame containing cost information for electricity distribution grid technology
 
-    demand_includes_distribution_losses: bool
-        Whether the original electricity demand includes distribution losses.
-
     Returns
     -------
     None
@@ -4437,11 +4601,10 @@ def add_electricity_distribution_grid(
     """
     logger.info("Adding electricity distribution network")
 
-    efficiency = (
-        options.get("transmission_efficiency", {})
-        .get("electricity distribution grid", {})
-        .get("efficiency_static", 1.0)
-    )
+    distribution_options = options["transmission_efficiency"][
+        "electricity distribution grid"
+    ]
+    efficiency = distribution_options["efficiency_static"]
 
     if efficiency is None or efficiency is False:
         efficiency = 1.0
@@ -4475,7 +4638,7 @@ def add_electricity_distribution_grid(
         lossy_bidirectional_links(n, "electricity distribution grid")
 
         # Remove embedded losses only from the original gross electricity demand.
-        if demand_includes_distribution_losses:
+        if distribution_options["demand_includes_distribution_losses"]:
             ac_loads = n.loads.index[n.loads.carrier == "AC"]
             dynamic_loads = ac_loads.intersection(n.loads_t.p_set.columns)
 
@@ -5030,7 +5193,7 @@ if __name__ == "__main__":
         )
 
     if enable["biomass"]:
-        add_biomass(n, costs)
+        add_biomass(n, costs, pop_layout["ct"], investment_year)
 
     if enable["heat"]:
         add_decentral_fuel_boilers(n, costs)
@@ -5093,17 +5256,8 @@ if __name__ == "__main__":
     if enable["services"]:
         add_services(n, costs, energy_totals)
 
-    if options.get("electricity_distribution_grid", False):
-        add_electricity_distribution_grid(
-            n,
-            costs,
-            demand_includes_distribution_losses=(
-                not enable["residential"]
-                and options.get("transmission_efficiency", {})
-                .get("electricity distribution grid", {})
-                .get("demand_includes_distribution_losses", True)
-            ),
-        )
+    if options["electricity_distribution_grid"]:
+        add_electricity_distribution_grid(n, costs)
 
     if options.get("enable_electricity_connection_cost", False):
         add_electricity_grid_connection(n, costs)
@@ -5127,6 +5281,9 @@ if __name__ == "__main__":
 
     if snakemake.params.water_costs:
         add_custom_water_cost(n)
+
+    if enable["biomass"]:
+        warn_biomass_demand_shortfall(n)
 
     sanitize_carriers(n, snakemake.config)
     sanitize_locations(n)
