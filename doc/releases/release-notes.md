@@ -10,43 +10,11 @@ This part of documentation collects descriptive release notes to capture the mai
 
 **New Features and Major Changes**
 
-* Synchronize KINETICS with upstream PyPSA-Earth v0.11.0, including subsequent changes through the LUT-Bioenergy integration, while preserving KINETICS-specific modelling, calibration and validation functionality [PR #90](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/90).
-
-* Japan scenarios now use the cutout name `cutout-2023-era5.nc` derived from the configured snapshots. An existing `cutout-2013-era5.nc` can be renamed if it already contains the required 2023 weather data and spatial coverage.
-
-* Automate retrieval and extraction of the versioned Japanese national GHG inventory from the GIO archive [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
-
-* Enable decentralized oil and biomass boilers [PR #2185](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2185).
-
-* Reconstruct useful heating demand from sector- and fuel-specific final energy shares [PR #2186](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2186).
-
-* Distinguish purchased heat from direct geothermal and solar thermal heat [PR #2188](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2188).
-
-* Introduce optional historical heating fuel mix constraints and preserve calibration metadata in myopic workflows [PR #2189](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2189).
-
-* Introduce and validate Japan-specific residential fuel and heating end-use shares [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58).
-
-* Revise Japan heating conversion efficiencies and services heating end-use shares using sourced seasonal efficiencies and revised UNSD statistics, apply the reconstruction efficiencies to decentral boilers under historical heating fuel constraints while preserving thermal capacities and output-based capacity costs, and document Japan heating and cooling reference data [PR #84](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/84).
-
-* Introduce inventory-based industrial process emissions and calibrate the Japan scenarios using the NIES 2025 national inventory (FY2023 data), with industry-specific projections for future planning horizons [PR #58](https://github.com/open-energy-transition/pypsa-earth-kinetics/pull/58), [upstream PR #2197](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2197)
-
-* Represent industrial and municipal waste separately from biomass, including industrial subsector demand, direct final consumption, country-specific annual supply limits, CO2 emissions, and optional minimum electricity generation targets. [PR #2173](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2173)
-
-* Add country-, sector-, and subsector-specific CO2 emission limits for sector-coupled models [PR #2100](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2100)
-
-* Introduce structured dataset versioning in the data inventory, configurable version selection through `dataset_versions`, and checksum-verified downloads. DemandCast is the first dataset supporting explicit version selection and separate storage paths for each release. [upstream PR #2213](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2213)
-
 * Integrate LUT-Bioenergy to derive country- and planning-horizon-specific solid biomass and biogas resource potentials, with BAU and TSS scenarios, temporal interpolation and national resource allocation. Retain configurable manual potentials as an alternative scenario and as fallbacks for missing national data. [PR #2203](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2203)
 
 **Minor Changes and bug-fixing**
 
-* Fix industrial coal Link sector metadata assignment for pandas 3 compatibility [PR #2272](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2272)
-
-* Fix the mapping of solid biomass power plants to the biomass carrier to prevent existing generation capacities from being excluded [PR #2172](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2172)
-
-* Fix sectoral demand profile normalization for unequal snapshot durations [PR #2170](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2170)
-
-* Add UNSD SDMX API support for sectoral energy demand [PR #2160](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2160)
+*
 
 # PyPSA-Earth 0.11.0
 
@@ -261,13 +229,9 @@ This part of documentation collects descriptive release notes to capture the mai
 
 * Normalize OSM network indices before assigning line endpoints [PR #2038](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2038)
 
-* Preserve industry subsector detail in nodal demand [PR #2040](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2040)
-
 * Fix fallback to closest available CO2 emission year [PR #2018](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2018)
 
 * Update guidance on creating a new release [PR #2002](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2002)
-
-* Align sector technology cost selection with the configured foresight mode. [PR #2024](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2024)
 
 * preserve power plant specific efficiencies instead of overwriting these with technology data default values from the cost table in `add_electricity.py` (applicable for custom_powerplants.csv and power plants from powerplantmatching) [PR #2057](https://github.com/pypsa-meets-earth/pypsa-earth/pull/2057)
 
